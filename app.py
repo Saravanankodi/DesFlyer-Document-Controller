@@ -57,6 +57,32 @@ def connect_db() -> sqlite3.Connection:
     return db
 
 
+def save_profile_photo(photo) -> str | None:
+    if not photo or not photo.filename:
+        return None
+    photo.stream.seek(0, os.SEEK_END)
+    photo_size = photo.stream.tell()
+    photo.stream.seek(0)
+    if photo_size > 2 * 1024 * 1024:
+        raise ValueError("Profile photos must be 2 MB or smaller.")
+    safe_name = secure_filename(photo.filename)
+    extension = Path(safe_name).suffix.lower()
+    if extension not in {".jpg", ".jpeg", ".png"}:
+        raise ValueError("Profile photos must be JPG or PNG files.")
+    PHOTOS.mkdir(parents=True, exist_ok=True)
+    filename = f"profile_{secrets.token_hex(10)}_{safe_name}"
+    photo.save(PHOTOS / filename)
+    return filename
+
+
+def remove_profile_photo(filename: str | None) -> None:
+    if not filename:
+        return
+    photo_path = (PHOTOS / Path(filename).name).resolve()
+    if photo_path.parent == PHOTOS.resolve() and photo_path.is_file():
+        photo_path.unlink(missing_ok=True)
+
+
 def init_db() -> None:
     with connect_db() as db:
         db.executescript(
@@ -77,6 +103,8 @@ def init_db() -> None:
                 name TEXT NOT NULL,
                 company TEXT NOT NULL DEFAULT '',
                 email TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'Active',
+                photo_filename TEXT,
                 created_at TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS projects (
@@ -85,6 +113,7 @@ def init_db() -> None:
                 name TEXT NOT NULL,
                 client_id INTEGER REFERENCES clients(id),
                 status TEXT NOT NULL DEFAULT 'Active',
+                photo_filename TEXT,
                 created_at TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS documents (
@@ -125,9 +154,16 @@ def init_db() -> None:
         if not db.execute("SELECT 1 FROM admin_profile WHERE id=1").fetchone():
             db.execute("INSERT INTO admin_profile(id,name,email,two_factor_enabled) VALUES(1,?,?,1)", ("DesFlyer Admin", "admin@desflyer.com"))
         employee_columns = {row["name"] for row in db.execute("PRAGMA table_info(employees)")}
-        for column, declaration in (("email", "TEXT NOT NULL DEFAULT ''"), ("department", "TEXT NOT NULL DEFAULT ''"), ("photo_filename", "TEXT")):
+        for column, declaration in (("email", "TEXT NOT NULL DEFAULT ''"), ("department", "TEXT NOT NULL DEFAULT ''"), ("status", "TEXT NOT NULL DEFAULT 'Active'"), ("photo_filename", "TEXT")):
             if column not in employee_columns:
                 db.execute(f"ALTER TABLE employees ADD COLUMN {column} {declaration}")
+        client_columns = {row["name"] for row in db.execute("PRAGMA table_info(clients)")}
+        for column, declaration in (("status", "TEXT NOT NULL DEFAULT 'Active'"), ("photo_filename", "TEXT")):
+            if column not in client_columns:
+                db.execute(f"ALTER TABLE clients ADD COLUMN {column} {declaration}")
+        project_columns = {row["name"] for row in db.execute("PRAGMA table_info(projects)")}
+        if "photo_filename" not in project_columns:
+            db.execute("ALTER TABLE projects ADD COLUMN photo_filename TEXT")
         document_columns = {row["name"] for row in db.execute("PRAGMA table_info(documents)")}
         for column, declaration in (("owner_type", "TEXT NOT NULL DEFAULT 'employee'"), ("client_id", "INTEGER REFERENCES clients(id)"), ("project_id", "INTEGER REFERENCES projects(id)")):
             if column not in document_columns:
@@ -519,6 +555,42 @@ def bulk_archive_documents():
     return jsonify(ok=True, updated=updated)
 
 
+@app.post("/api/documents/bulk-delete")
+def bulk_delete_documents():
+    payload = request.get_json(silent=True) or {}
+    ids = payload.get("ids", [])
+    if not isinstance(ids, list) or not ids or not all(type(item) is int and item > 0 for item in ids):
+        return jsonify(error="Choose one or more documents to delete."), 400
+    ids = list(dict.fromkeys(ids))
+    placeholders = ",".join("?" for _ in ids)
+    with connect_db() as db:
+        rows = db.execute(
+            f"SELECT id,stored_filename FROM documents WHERE id IN ({placeholders})",
+            ids,
+        ).fetchall()
+        if not rows:
+            return jsonify(error="No selected documents were found to delete."), 404
+        db.execute(f"DELETE FROM documents WHERE id IN ({placeholders})", ids)
+        unused_files = [
+            row["stored_filename"]
+            for row in rows
+            if row["stored_filename"]
+            and not db.execute(
+                "SELECT 1 FROM documents WHERE stored_filename=? LIMIT 1",
+                (row["stored_filename"],),
+            ).fetchone()
+        ]
+
+    for stored_filename in set(unused_files):
+        stored_path = (UPLOADS / Path(stored_filename).name).resolve()
+        if stored_path.parent == UPLOADS.resolve() and stored_path.is_file():
+            try:
+                stored_path.unlink()
+            except OSError:
+                pass
+    return jsonify(ok=True, deleted=len(rows))
+
+
 @app.post("/api/documents/<int:document_id>/archive")
 def archive_document(document_id: int):
     with connect_db() as db:
@@ -532,7 +604,7 @@ def archive_document(document_id: int):
 def list_employees():
     with connect_db() as db:
         rows = db.execute(
-            """SELECT e.id,e.employee_code,e.name,e.designation,e.email,e.department,e.photo_filename,e.created_at,
+            """SELECT e.id,e.employee_code,e.name,e.designation,e.email,e.department,e.status,e.photo_filename,e.created_at,
                       COUNT(CASE WHEN d.archived=0 THEN 1 END) AS document_count,
                       MAX(CASE WHEN d.archived=0 THEN d.uploaded_at END) AS last_updated
                FROM employees e LEFT JOIN documents d ON d.employee_id=e.id
@@ -552,18 +624,69 @@ def list_clients():
 def create_client():
     payload = request.get_json(silent=True) or request.form
     name = str(payload.get("name", "")).strip()
+    status = str(payload.get("status", "Active")).strip() or "Active"
     if not name:
         return jsonify(error="Client name is required."), 400
+    if status not in {"Active", "Inactive"}:
+        return jsonify(error="Choose a valid client status."), 400
+    try:
+        photo_filename = save_profile_photo(request.files.get("photo"))
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
     now = datetime.now(timezone.utc).isoformat()
     with connect_db() as db:
         if db.execute("SELECT 1 FROM clients WHERE name=? COLLATE NOCASE", (name,)).fetchone():
+            remove_profile_photo(photo_filename)
             return jsonify(error="A client with that name already exists."), 409
         existing_codes = [row[0] for row in db.execute("SELECT client_code FROM clients WHERE client_code IS NOT NULL")]
         next_number = max((int(code.rsplit("-", 1)[-1]) for code in existing_codes if code.rsplit("-", 1)[-1].isdigit()), default=0) + 1
         code = str(payload.get("client_code", "")).strip() or f"DFC-{next_number:04d}"
-        cursor = db.execute("INSERT INTO clients(client_code,name,company,email,created_at) VALUES(?,?,?,?,?)", (code, name, str(payload.get("company", "")).strip(), str(payload.get("email", "")).strip(), now))
+        cursor = db.execute("INSERT INTO clients(client_code,name,company,email,status,photo_filename,created_at) VALUES(?,?,?,?,?,?,?)", (code, name, str(payload.get("company", "")).strip(), str(payload.get("email", "")).strip(), status, photo_filename, now))
         row = db.execute("SELECT * FROM clients WHERE id=?", (cursor.lastrowid,)).fetchone()
     return jsonify(dict(row)), 201
+
+
+@app.put("/api/clients/<int:client_id>")
+def update_client(client_id: int):
+    payload = request.get_json(silent=True) or request.form
+    name = str(payload.get("name", "")).strip()
+    status = str(payload.get("status", "Active")).strip() or "Active"
+    if not name:
+        return jsonify(error="Client name is required."), 400
+    if status not in {"Active", "Inactive"}:
+        return jsonify(error="Choose a valid client status."), 400
+    with connect_db() as db:
+        client = db.execute("SELECT photo_filename FROM clients WHERE id=?", (client_id,)).fetchone()
+        if not client:
+            return jsonify(error="Client not found."), 404
+        if db.execute("SELECT 1 FROM clients WHERE name=? COLLATE NOCASE AND id<>?", (name, client_id)).fetchone():
+            return jsonify(error="A client with that name already exists."), 409
+        try:
+            new_photo_filename = save_profile_photo(request.files.get("photo"))
+        except ValueError as error:
+            return jsonify(error=str(error)), 400
+        old_photo_filename = client["photo_filename"]
+        photo_filename = new_photo_filename or (None if payload.get("remove_photo") == "1" else old_photo_filename)
+        db.execute("UPDATE clients SET name=?,company=?,email=?,status=?,photo_filename=? WHERE id=?", (name, str(payload.get("company", "")).strip(), str(payload.get("email", "")).strip(), status, photo_filename, client_id))
+        row = db.execute("SELECT * FROM clients WHERE id=?", (client_id,)).fetchone()
+    if photo_filename != old_photo_filename:
+        remove_profile_photo(old_photo_filename)
+    return jsonify(dict(row))
+
+
+@app.delete("/api/clients/<int:client_id>")
+def delete_client(client_id: int):
+    with connect_db() as db:
+        client = db.execute("SELECT photo_filename FROM clients WHERE id=?", (client_id,)).fetchone()
+        if not client:
+            return jsonify(error="Client not found."), 404
+        if db.execute("SELECT 1 FROM documents WHERE client_id=? LIMIT 1", (client_id,)).fetchone():
+            return jsonify(error="This client has documents. Remove or reassign them before deleting the client."), 409
+        if db.execute("SELECT 1 FROM projects WHERE client_id=? LIMIT 1", (client_id,)).fetchone():
+            return jsonify(error="This client is linked to projects. Reassign those projects before deleting the client."), 409
+        db.execute("DELETE FROM clients WHERE id=?", (client_id,))
+    remove_profile_photo(client["photo_filename"])
+    return jsonify(deleted=True)
 
 
 @app.get("/api/clients/next-id")
@@ -603,18 +726,72 @@ def create_project():
         client_id = int(client_id) if client_id else None
     except (TypeError, ValueError):
         return jsonify(error="Choose a valid client."), 400
+    try:
+        photo_filename = save_profile_photo(request.files.get("photo"))
+    except ValueError as error:
+        return jsonify(error=str(error)), 400
     now = datetime.now(timezone.utc).isoformat()
     with connect_db() as db:
         if client_id and not db.execute("SELECT 1 FROM clients WHERE id=?", (client_id,)).fetchone():
+            remove_profile_photo(photo_filename)
             return jsonify(error="The selected client was not found."), 400
         if db.execute("SELECT 1 FROM projects WHERE name=? COLLATE NOCASE", (name,)).fetchone():
+            remove_profile_photo(photo_filename)
             return jsonify(error="A project with that name already exists."), 409
         existing_codes = [row[0] for row in db.execute("SELECT project_code FROM projects WHERE project_code IS NOT NULL")]
         next_number = max((int(code.rsplit("-", 1)[-1]) for code in existing_codes if code.rsplit("-", 1)[-1].isdigit()), default=0) + 1
         code = str(payload.get("project_code", "")).strip() or f"DFP-{next_number:04d}"
-        cursor = db.execute("INSERT INTO projects(project_code,name,client_id,status,created_at) VALUES(?,?,?,?,?)", (code, name, client_id, status, now))
+        cursor = db.execute("INSERT INTO projects(project_code,name,client_id,status,photo_filename,created_at) VALUES(?,?,?,?,?,?)", (code, name, client_id, status, photo_filename, now))
         row = db.execute("SELECT p.*,c.name AS client_name FROM projects p LEFT JOIN clients c ON c.id=p.client_id WHERE p.id=?", (cursor.lastrowid,)).fetchone()
     return jsonify(dict(row)), 201
+
+
+@app.put("/api/projects/<int:project_id>")
+def update_project(project_id: int):
+    payload = request.get_json(silent=True) or request.form
+    name = str(payload.get("name", "")).strip()
+    if not name:
+        return jsonify(error="Project name is required."), 400
+    client_id = payload.get("client_id") or None
+    status = str(payload.get("status", "Active")).strip() or "Active"
+    if status not in {"Active", "On Hold", "Completed"}:
+        return jsonify(error="Choose a valid project status."), 400
+    try:
+        client_id = int(client_id) if client_id else None
+    except (TypeError, ValueError):
+        return jsonify(error="Choose a valid client."), 400
+    with connect_db() as db:
+        project = db.execute("SELECT photo_filename FROM projects WHERE id=?", (project_id,)).fetchone()
+        if not project:
+            return jsonify(error="Project not found."), 404
+        if client_id and not db.execute("SELECT 1 FROM clients WHERE id=?", (client_id,)).fetchone():
+            return jsonify(error="The selected client was not found."), 400
+        if db.execute("SELECT 1 FROM projects WHERE name=? COLLATE NOCASE AND id<>?", (name, project_id)).fetchone():
+            return jsonify(error="A project with that name already exists."), 409
+        try:
+            new_photo_filename = save_profile_photo(request.files.get("photo"))
+        except ValueError as error:
+            return jsonify(error=str(error)), 400
+        old_photo_filename = project["photo_filename"]
+        photo_filename = new_photo_filename or (None if payload.get("remove_photo") == "1" else old_photo_filename)
+        db.execute("UPDATE projects SET name=?,client_id=?,status=?,photo_filename=? WHERE id=?", (name, client_id, status, photo_filename, project_id))
+        row = db.execute("SELECT p.*,c.name AS client_name FROM projects p LEFT JOIN clients c ON c.id=p.client_id WHERE p.id=?", (project_id,)).fetchone()
+    if photo_filename != old_photo_filename:
+        remove_profile_photo(old_photo_filename)
+    return jsonify(dict(row))
+
+
+@app.delete("/api/projects/<int:project_id>")
+def delete_project(project_id: int):
+    with connect_db() as db:
+        project = db.execute("SELECT photo_filename FROM projects WHERE id=?", (project_id,)).fetchone()
+        if not project:
+            return jsonify(error="Project not found."), 404
+        if db.execute("SELECT 1 FROM documents WHERE project_id=? LIMIT 1", (project_id,)).fetchone():
+            return jsonify(error="This project has documents. Remove or reassign them before deleting the project."), 409
+        db.execute("DELETE FROM projects WHERE id=?", (project_id,))
+    remove_profile_photo(project["photo_filename"])
+    return jsonify(deleted=True)
 
 
 @app.get("/api/owners/<owner_type>/<int:owner_id>/documents")
@@ -651,7 +828,7 @@ def employee_documents(employee_id: int):
         params.append(file_type)
     where = " AND ".join(clauses)
     with connect_db() as db:
-        employee = db.execute("SELECT id,employee_code,name,designation,department,photo_filename FROM employees WHERE id=?", (employee_id,)).fetchone()
+        employee = db.execute("SELECT id,employee_code,name,designation,department,status,photo_filename FROM employees WHERE id=?", (employee_id,)).fetchone()
         if not employee:
             return jsonify(error="Employee not found."), 404
         total_all = db.execute("SELECT COUNT(*) FROM documents WHERE employee_id=? AND archived=0", (employee_id,)).fetchone()[0]
@@ -684,10 +861,13 @@ def create_employee():
     designation = str(values.get("designation", "Employee")).strip() or "Employee"
     email = str(values.get("email", "")).strip()
     department = str(values.get("department", "")).strip()
+    status = str(values.get("status", "Active")).strip() or "Active"
     if not name:
         return jsonify(error="Employee name is required."), 400
     if not email or "@" not in email:
         return jsonify(error="Enter a valid email address."), 400
+    if status not in {"Active", "Inactive"}:
+        return jsonify(error="Choose a valid employee status."), 400
     photo = request.files.get("photo")
     photo_filename = None
     if photo and photo.filename:
@@ -709,13 +889,101 @@ def create_employee():
         code = str(values.get("employee_code", "")).strip() or f"DFE-{highest + 1:04d}"
         try:
             cursor = db.execute(
-                "INSERT INTO employees(employee_code,name,designation,email,department,photo_filename,created_at) VALUES(?,?,?,?,?,?,?)",
-                (code, name, designation, email, department, photo_filename, datetime.now(timezone.utc).isoformat()),
+                "INSERT INTO employees(employee_code,name,designation,email,department,status,photo_filename,created_at) VALUES(?,?,?,?,?,?,?,?)",
+                (code, name, designation, email, department, status, photo_filename, datetime.now(timezone.utc).isoformat()),
             )
         except sqlite3.IntegrityError:
             return jsonify(error="An employee with that ID already exists."), 409
-        result = db.execute("SELECT id,employee_code,name,designation,email,department,photo_filename FROM employees WHERE id=?", (cursor.lastrowid,)).fetchone()
+        result = db.execute("SELECT id,employee_code,name,designation,email,department,status,photo_filename FROM employees WHERE id=?", (cursor.lastrowid,)).fetchone()
     return jsonify(dict(result)), 201
+
+
+@app.put("/api/employees/<int:employee_id>")
+def update_employee(employee_id: int):
+    values = request.form
+    name = values.get("name", "").strip()
+    designation = values.get("designation", "Employee").strip() or "Employee"
+    email = values.get("email", "").strip()
+    department = values.get("department", "").strip()
+    status = values.get("status", "Active").strip() or "Active"
+    if not name:
+        return jsonify(error="Employee name is required."), 400
+    if not email or "@" not in email:
+        return jsonify(error="Enter a valid email address."), 400
+    if status not in {"Active", "Inactive"}:
+        return jsonify(error="Choose a valid employee status."), 400
+
+    photo = request.files.get("photo")
+    new_photo_filename = None
+    if photo and photo.filename:
+        photo.stream.seek(0, os.SEEK_END)
+        photo_size = photo.stream.tell()
+        photo.stream.seek(0)
+        if photo_size > 2 * 1024 * 1024:
+            return jsonify(error="Employee photos must be 2 MB or smaller."), 413
+        safe_name = secure_filename(photo.filename)
+        extension = Path(safe_name).suffix.lower()
+        if extension not in {".jpg", ".jpeg", ".png"}:
+            return jsonify(error="Employee photos must be JPG or PNG files."), 415
+        PHOTOS.mkdir(parents=True, exist_ok=True)
+        new_photo_filename = f"{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S%f')}_{safe_name}"
+        photo.save(PHOTOS / new_photo_filename)
+
+    with connect_db() as db:
+        employee = db.execute("SELECT photo_filename FROM employees WHERE id=?", (employee_id,)).fetchone()
+        if not employee:
+            if new_photo_filename:
+                (PHOTOS / new_photo_filename).unlink(missing_ok=True)
+            return jsonify(error="Employee not found."), 404
+        old_photo_filename = employee["photo_filename"]
+        photo_filename = new_photo_filename or (None if values.get("remove_photo") == "1" else old_photo_filename)
+        db.execute(
+            "UPDATE employees SET name=?,designation=?,email=?,department=?,status=?,photo_filename=? WHERE id=?",
+            (name, designation, email, department, status, photo_filename, employee_id),
+        )
+        result = db.execute(
+            "SELECT id,employee_code,name,designation,email,department,status,photo_filename FROM employees WHERE id=?",
+            (employee_id,),
+        ).fetchone()
+    if old_photo_filename and photo_filename != old_photo_filename:
+        old_photo_path = (PHOTOS / Path(old_photo_filename).name).resolve()
+        if old_photo_path.parent == PHOTOS.resolve() and old_photo_path.is_file():
+            old_photo_path.unlink(missing_ok=True)
+    return jsonify(dict(result))
+
+
+@app.delete("/api/employees/<int:employee_id>")
+def delete_employee(employee_id: int):
+    with connect_db() as db:
+        employee = db.execute("SELECT photo_filename FROM employees WHERE id=?", (employee_id,)).fetchone()
+        if not employee:
+            return jsonify(error="Employee not found."), 404
+        documents = db.execute(
+            "SELECT stored_filename FROM documents WHERE employee_id=?",
+            (employee_id,),
+        ).fetchall()
+        db.execute("DELETE FROM documents WHERE employee_id=?", (employee_id,))
+        db.execute("DELETE FROM employees WHERE id=?", (employee_id,))
+        unused_files = [
+            row["stored_filename"]
+            for row in documents
+            if row["stored_filename"]
+            and not db.execute(
+                "SELECT 1 FROM documents WHERE stored_filename=? LIMIT 1",
+                (row["stored_filename"],),
+            ).fetchone()
+        ]
+
+    for stored_filename in set(unused_files):
+        stored_path = (UPLOADS / Path(stored_filename).name).resolve()
+        if stored_path.parent == UPLOADS.resolve() and stored_path.is_file():
+            stored_path.unlink(missing_ok=True)
+    photo_filename = employee["photo_filename"]
+    if photo_filename:
+        photo_path = (PHOTOS / Path(photo_filename).name).resolve()
+        if photo_path.parent == PHOTOS.resolve() and photo_path.is_file():
+            photo_path.unlink(missing_ok=True)
+    return jsonify(ok=True, deleted_documents=len(documents))
 
 
 @app.get("/employee-photos/<path:filename>")
@@ -723,9 +991,23 @@ def employee_photo(filename: str):
     return send_from_directory(PHOTOS, filename)
 
 
+@app.get("/profile-photos/<path:filename>")
+def profile_photo(filename: str):
+    return send_from_directory(PHOTOS, filename)
+
+
 @app.get("/employees/new")
 def add_employee_page():
-    return render_template("add_employee.html")
+    return render_template("add_employee.html", edit_employee_id=None)
+
+
+@app.get("/employees/<int:employee_id>/edit")
+def edit_employee_page(employee_id: int):
+    with connect_db() as db:
+        exists = db.execute("SELECT 1 FROM employees WHERE id=?", (employee_id,)).fetchone()
+    if not exists:
+        return "Employee not found.", 404
+    return render_template("add_employee.html", edit_employee_id=employee_id)
 
 
 @app.get("/employees/<int:employee_id>/documents")
@@ -740,7 +1022,16 @@ def clients_page():
 
 @app.get("/clients/new")
 def add_client_page():
-    return render_template("add_client.html")
+    return render_template("add_client.html", edit_client_id=None)
+
+
+@app.get("/clients/<int:client_id>/edit")
+def edit_client_page(client_id: int):
+    with connect_db() as db:
+        exists = db.execute("SELECT 1 FROM clients WHERE id=?", (client_id,)).fetchone()
+    if not exists:
+        return "Client not found.", 404
+    return render_template("add_client.html", edit_client_id=client_id)
 
 
 @app.get("/projects")
@@ -750,7 +1041,16 @@ def projects_page():
 
 @app.get("/projects/new")
 def add_project_page():
-    return render_template("add_project.html")
+    return render_template("add_project.html", edit_project_id=None)
+
+
+@app.get("/projects/<int:project_id>/edit")
+def edit_project_page(project_id: int):
+    with connect_db() as db:
+        exists = db.execute("SELECT 1 FROM projects WHERE id=?", (project_id,)).fetchone()
+    if not exists:
+        return "Project not found.", 404
+    return render_template("add_project.html", edit_project_id=project_id)
 
 
 @app.get("/clients/<int:client_id>/documents")

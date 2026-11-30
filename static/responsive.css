@@ -231,3 +231,45 @@
 @media (min-width: 621px) and (max-width: 760px) {
   .profile-page { min-width: 0; }
 }
+@media (min-width: 801px) {
+  .dashboard-page .main { padding-top: 80px; }
+  .explore-page .explore-main,
+  .employee-docs-page .employee-main,
+  .entity-page .entity-main,
+  .profile-page .profile-main { padding-top: 24px; }
+  .dashboard-page .mobile-quick-action { display: none; }
+  .dashboard-page .heading-actions { margin-top: 0; align-self: flex-start; }
+  .dashboard-page .heading-actions .button { width: 172px; height: 36px; flex: 0 0 172px; }
+  body:not(.login-page) table th { font-size: 16px !important; }
+  .explore-page .documents-table .check-col,
+  .explore-page .documents-table td:nth-child(1) { width: 4%; }
+  .explore-page .documents-table .document-col,
+  .explore-page .documents-table td:nth-child(2) { width: 19%; }
+  .explore-page .documents-table .employee-col,
+  .explore-page .documents-table td:nth-child(3),
+  .explore-page .documents-table .id-col,
+  .explore-page .documents-table td:nth-child(4),
+  .explore-page .documents-table .category-col,
+  .explore-page .documents-table td:nth-child(5),
+  .explore-page .documents-table .format-col,
+  .explore-page .documents-table td:nth-child(6),
+  .explore-page .documents-table .size-col,
+  .explore-page .documents-table td:nth-child(7),
+  .explore-page .documents-table .date-col,
+  .explore-page .documents-table td:nth-child(8),
+  .explore-page .documents-table .actions-col,
+  .explore-page .documents-table td:nth-child(9) { width: 11%; }
+  .explore-page .documents-table td:nth-child(3) a { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .explore-page .documents-table td:nth-child(4) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .explore-page .documents-table .document-name span { min-width: 0; flex: 1; }
+  .explore-page .document-actions svg { width: 17px; height: 17px; }
+  .employees-page .employees-summary span,
+  .entity-page .employees-summary span { font-size: 15px; }
+  .employees-page .directory-table td { font-size: 14px; line-height: 20px; }
+}
+
+@media (max-width: 800px) {
+  .dashboard-page .desktop-quick-action { display: none; }
+}
+
+@media (max-width: 800px) { body:not(.login-page) table th { font-size: 14px !important; } }

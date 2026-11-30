@@ -8,9 +8,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Sanchez&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/static/styles.css" />
+    <link rel="stylesheet" href="/static/styles.css?v=20261130-10" />
 
-    <link rel="stylesheet" href="/static/login.css" />
+    <link rel="stylesheet" href="/static/login.css?v=20261130-3" />
   </head>
   <body class="login-page">
     <main class="login-layout">
@@ -26,10 +26,11 @@
       <section class="login-form-side">
         <div class="login-card">
           <div class="login-mobile-brand login-brand">
+            <img src="/static/desflyer-login-logo.png" alt="DesFlyer" />
             <span>Documentation Control</span>
           </div>
           <span class="login-eyebrow">{{ 'FIRST-TIME SETUP' if setup_required else 'WELCOME BACK' }}</span>
-          <h2>{{ 'Create your admin password' if setup_required else 'Sign in to DesFlyer' }}</h2>
+          <h2 class="{{ 'login-setup-title' if setup_required else 'login-signin-title' }}">{{ 'Create your admin password' if setup_required else 'Sign in' }}</h2>
           <p class="login-description">{{ 'Set a password to secure this administrator account.' if setup_required else 'Enter your administrator account details to continue.' }}</p>
 
           {% if error %}<div class="login-error" role="alert">{{ error }}</div>{% endif %}
@@ -42,10 +43,10 @@
               <div class="setup-account"><span>Administrator account</span><strong>{{ admin_email|default('admin@desflyer.com') }}</strong></div>
             {% endif %}
             <label for="password">Password</label>
-            <input id="password" name="password" type="password" autocomplete="{{ 'new-password' if setup_required else 'current-password' }}" minlength="8" required autofocus />
+            <div class="login-password-field"><input id="password" name="password" type="password" autocomplete="{{ 'new-password' if setup_required else 'current-password' }}" minlength="8" required autofocus /><button class="password-visibility-toggle" type="button" aria-label="Show password" aria-pressed="false" data-password-toggle="password"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.5"/></svg></button></div>
             {% if setup_required %}
               <label for="confirm-password">Confirm password</label>
-              <input id="confirm-password" name="confirm_password" type="password" autocomplete="new-password" minlength="8" required />
+              <div class="login-password-field"><input id="confirm-password" name="confirm_password" type="password" autocomplete="new-password" minlength="8" required /><button class="password-visibility-toggle" type="button" aria-label="Show confirm password" aria-pressed="false" data-password-toggle="confirm-password"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.5"/></svg></button></div>
             {% endif %}
             <input type="hidden" name="next" value="{{ next }}" />
             <button class="login-submit" type="submit">{{ 'Create password' if setup_required else 'Sign in' }}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
@@ -54,5 +55,17 @@
         </div>
       </section>
     </main>
+    <script>
+      document.querySelectorAll('[data-password-toggle]').forEach((toggle) => {
+        toggle.addEventListener('click', () => {
+          const input = document.getElementById(toggle.dataset.passwordToggle);
+          if (!input) return;
+          const reveal = input.type === 'password';
+          input.type = reveal ? 'text' : 'password';
+          toggle.setAttribute('aria-pressed', String(reveal));
+          toggle.setAttribute('aria-label', `${reveal ? 'Hide' : 'Show'} ${input.id === 'confirm-password' ? 'confirm password' : 'password'}`);
+        });
+      });
+    </script>
   </body>
 </html>

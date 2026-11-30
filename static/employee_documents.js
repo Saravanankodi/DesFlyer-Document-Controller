@@ -51,6 +51,9 @@ function renderEmployee(employee) {
     avatar.replaceChildren(photo);
   }
   document.querySelector('#employee-name').textContent = employee.name;
+  const statusPill = document.querySelector('#employee-status-pill');
+  statusPill.textContent = employee.status || 'Active';
+  statusPill.classList.toggle('inactive', (employee.status || 'Active') !== 'Active');
   document.querySelector('#list-employee-name').textContent = employee.name;
   document.querySelector('#employee-code').textContent = employee.employee_code || '—';
   document.querySelector('#employee-designation').textContent = employee.designation || '—';
@@ -104,6 +107,7 @@ function renderRows() {
   const startIndex = (currentPage - 1) * rowsPerPage;
   const pageRows = allDocuments.slice(startIndex, startIndex + rowsPerPage);
   const tbody = document.querySelector('#employee-document-rows');
+  document.querySelector('.employee-content').style.setProperty('--mobile-document-rows', pageRows.length);
   tbody.innerHTML = pageRows.map((doc) => {
     const priority = (doc.priority || 'Medium').toLowerCase();
     const iconClass = ['JPG', 'JPEG', 'PNG'].includes(doc.format) ? ' image' : '';

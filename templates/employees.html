@@ -7,16 +7,16 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Sanchez&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/static/styles.css" />
+    <link rel="stylesheet" href="/static/styles.css?v=20261130-10" />
 
-    <link rel="stylesheet" href="/static/employees.css" />
-    <link rel="stylesheet" href="/static/responsive.css" />
-    <link rel="stylesheet" href="/static/mobile_dashboard.css" />
-    <link rel="stylesheet" href="/static/mobile_employees.css" />
+    <link rel="stylesheet" href="/static/employees.css?v=20261130-4" />
+    <link rel="stylesheet" href="/static/responsive.css?v=20261130-1" />
+    <link rel="stylesheet" href="/static/mobile_dashboard.css?v=20261130-29" />
+    <link rel="stylesheet" href="/static/mobile_employees.css?v=20261130-15" />
   </head>
   <body class="employees-page">
     <aside class="sidebar">
-      <a class="brand" href="/" aria-label="DesFlyer home"><img class="brand-logo" src="/static/desflyer-doccontrol-logo.png" alt="DesFlyer Document Control" /></a>
+      <a class="brand" href="/" aria-label="DesFlyer home"><img class="brand-logo" src="/static/desflyer-login-logo.png" alt="DesFlyer" /></a>
       <nav class="side-nav" aria-label="Main navigation">
         <a class="nav-link" href="/"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/><rect x="14" y="14" width="6" height="6"/></svg>Dashboard</a>
         <a class="nav-link" href="/documents/upload"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M12 16V9m-3 3 3-3 3 3"/></svg>Upload Documents</a>
@@ -36,13 +36,14 @@
         <section class="employees-summary"><div><span>Total Employees</span><strong id="total-employees">0</strong></div><div><span>Employees with Documents</span><strong id="employees-with-documents">0</strong></div><div><span>Documents</span><strong id="total-documents">0</strong></div></section>
         <section class="employee-directory">
           <div class="directory-toolbar"><label class="directory-search"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m16 16 4 4"/></svg><input id="employee-query" type="search" placeholder="Search employee name or employee ID" /></label><div class="directory-filters"><select id="designation-filter" aria-label="Filter by designation"><option value="">All Designations</option></select><select id="document-filter" aria-label="Filter by document status"><option value="all">All Employees</option><option value="with-documents">With Documents</option><option value="without-documents">No Documents</option></select><select id="employee-sort" aria-label="Sort employees"><option value="recent">Recently Added</option><option value="name">Name A–Z</option><option value="documents">Most Documents</option></select></div></div>
-          <div class="directory-table-wrap"><table class="directory-table"><thead><tr><th>Employee</th><th>Employee ID</th><th>Designation</th><th>Documents</th><th>Last Updated</th><th>Action</th></tr></thead><tbody id="employee-rows"></tbody></table><div class="directory-empty" id="directory-empty" hidden>No employees match these filters.</div></div>
+          <div class="directory-table-wrap"><table class="directory-table employee-directory-table"><thead><tr><th>Employee</th><th>Employee ID</th><th>Designation</th><th>Status</th><th>Documents</th><th>Last Updated</th><th>Action</th></tr></thead><tbody id="employee-rows"></tbody></table><div class="directory-empty" id="directory-empty" hidden>No employees match these filters.</div></div>
           <footer class="directory-footer"><span id="employee-range">Showing 0–0 of 0 employees</span><div class="pagination-control"><label>Rows per page:<select id="rows-per-page"><option>10</option><option>20</option><option>50</option></select></label><button id="employee-prev" type="button" aria-label="Previous page">‹</button><div id="page-numbers"></div><button id="employee-next" type="button" aria-label="Next page">›</button></div></footer>
         </section>
       </div>
     </main>
     <div class="employees-toast" id="employees-toast" role="status" aria-live="polite"></div>
-    <script src="/static/employees.js"></script>
+    <dialog class="employee-delete-dialog" id="employee-delete-dialog" aria-labelledby="employee-delete-title"><div class="employee-delete-icon"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3"/></svg></div><h2 id="employee-delete-title">Delete employee?</h2><p id="employee-delete-message">This permanently deletes the employee and all of their documents.</p><div class="employee-delete-actions"><button type="button" id="employee-delete-cancel">Cancel</button><button type="button" id="employee-delete-confirm">Delete employee</button></div></dialog>
+    <script src="/static/employees.js?v=20261126-1"></script>
     <nav class="mobile-bottom-nav" aria-label="Mobile navigation" data-expanded="false">
       <div class="mobile-quick-actions" id="mobile-quick-actions" hidden>
         <a href="/documents/upload"><svg viewBox="0 0 24 24"><path d="M12 15V4m-4 4 4-4 4 4M5 14v5h14v-5"/></svg><span>Upload Doc</span></a>
@@ -54,7 +55,7 @@
         <a class="mobile-nav-link" href="/"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7h-6v7H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></a>
         <a class="mobile-nav-link" href="/documents"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m16 16 4 4"/></svg><span>Documents</span></a>
         <span class="mobile-nav-spacer" aria-hidden="true"></span>
-        <button class="mobile-nav-link active entity-nav-toggle" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="mobile-entity-menu" aria-label="Show entity pages"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="1"/><circle cx="12" cy="10" r="2.2"/><path d="M8.5 16c.7-2.5 6.3-2.5 7 0M8 3v4M16 3v4"/></svg><span>Entities</span></button>
+        <button class="mobile-nav-link active entity-nav-toggle" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="mobile-entity-menu" aria-label="Show entity pages"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="1"/><circle cx="12" cy="10" r="2.2"/><path d="M8.5 16c.7-2.5 6.3-2.5 7 0M8 3v4M16 3v4"/></svg><span>DC</span></button>
         <a class="mobile-nav-link" href="/profile"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 20c.5-4.2 3-6 7.5-6s7 1.8 7.5 6z"/></svg><span>Profile</span></a>
       </div>
       <div class="mobile-entity-menu" id="mobile-entity-menu" hidden>

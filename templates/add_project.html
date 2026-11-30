@@ -2,17 +2,17 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Add Project — DesFlyer</title>
+  <title>{{ 'Edit Project' if edit_project_id else 'Add Project' }} — DesFlyer</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" /><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Sanchez&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="/static/styles.css" />
-    <link rel="stylesheet" href="/static/add_employee.css" /><link rel="stylesheet" href="/static/responsive.css" /><link rel="stylesheet" href="/static/add_entities.css" />
-  <link rel="stylesheet" href="/static/mobile_dashboard.css" />
-  <link rel="stylesheet" href="/static/mobile_add_employee.css" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261130-10" />
+    <link rel="stylesheet" href="/static/add_employee.css" /><link rel="stylesheet" href="/static/responsive.css?v=20261130-1" /><link rel="stylesheet" href="/static/add_entities.css" />
+  <link rel="stylesheet" href="/static/mobile_dashboard.css?v=20261130-29" />
+  <link rel="stylesheet" href="/static/mobile_add_employee.css?v=20261126-20" />
   </head>
 <body class="add-page add-entity-page">
   <aside class="sidebar">
-    <a class="brand" href="/" aria-label="DesFlyer home"><img class="brand-logo" src="/static/desflyer-doccontrol-logo.png" alt="DesFlyer Document Control" /></a>
+    <a class="brand" href="/" aria-label="DesFlyer home"><img class="brand-logo" src="/static/desflyer-login-logo.png" alt="DesFlyer" /></a>
     <nav class="side-nav" aria-label="Main navigation">
       <a class="nav-link" href="/"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/><rect x="14" y="14" width="6" height="6"/></svg>Dashboard</a>
       <a class="nav-link" href="/documents/upload"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M12 16V9m-3 3 3-3 3 3"/></svg>Upload Documents</a>
@@ -25,19 +25,19 @@
     </nav>
     <button class="logout" onclick="window.location.href='/logout'" type="button"><svg viewBox="0 0 24 24"><path d="M10 17l5-5-5-5M15 12H3M13 4h7v16h-7"/></svg>Logout</button>
   </aside>
-  <header class="add-topbar"><div class="breadcrumbs"><a href="/">Dashboard</a><span>›</span><a href="/projects">Projects</a><span>›</span><strong>Add Project</strong></div><div class="user-avatar" aria-label="Account">A</div></header>
+  <header class="add-topbar"><div class="breadcrumbs"><a href="/">Dashboard</a><span>›</span><a href="/projects">Projects</a><span>›</span><strong>{{ 'Edit Project' if edit_project_id else 'Add Project' }}</strong></div><div class="user-avatar" aria-label="Account">A</div></header>
   <main class="add-main"><div class="add-content">
-    <header class="add-heading"><h1>Add Project</h1><p>Create a project profile to organize its documents and link it to a client.</p></header>
+    <header class="add-heading"><h1>{{ 'Edit Project' if edit_project_id else 'Add Project' }}</h1><p>{{ 'Update project details and its linked client.' if edit_project_id else 'Create a project profile to organize its documents and link it to a client.' }}</p></header>
     <div class="add-columns">
-      <form class="employee-form" id="project-form">
-        <section class="photo-section entity-identity-section"><label class="field-label">Project Profile</label><div class="photo-row"><div class="photo-placeholder entity-placeholder" id="project-avatar">P</div><div class="entity-intro"><strong id="project-intro-name">New Project</strong><span>Project details keep related documents together.</span></div></div></section>
+      <form class="employee-form" id="project-form" data-edit-id="{{ edit_project_id or '' }}">
+        <section class="photo-section entity-identity-section"><label class="field-label" for="project-photo-input">Project Photo</label><div class="photo-row"><div class="photo-placeholder entity-placeholder" id="project-avatar">P</div><div class="photo-controls"><input id="project-photo-input" name="photo" type="file" accept="image/jpeg,image/png" hidden /><input type="hidden" id="project-remove-photo" name="remove_photo" value="0" /><button type="button" class="outline-button" id="project-choose-photo">Upload Photo</button><button type="button" class="remove-photo" id="project-remove-photo-button">Remove</button><small>Recommended format: JPG, PNG. Max size 2MB.</small></div></div></section>
         <div class="field-grid">
           <label class="field"><span class="field-label">Project Name</span><input name="name" id="project-name" placeholder="e.g. Website Redesign" required /></label>
           <label class="field"><span class="field-label">Project ID</span><input name="project_code" id="project-code" readonly /></label>
           <label class="field"><span class="field-label">Linked Client</span><select name="client_id" id="project-client"><option value="">No client linked</option></select></label>
           <label class="field"><span class="field-label">Status</span><select name="status" id="project-status"><option>Active</option><option>On Hold</option><option>Completed</option></select></label>
         </div>
-        <div class="form-actions"><a class="outline-button cancel-button" href="/projects">Cancel</a><button class="submit-button" type="submit">Add Project</button></div>
+        <div class="form-actions"><a class="outline-button cancel-button" href="/projects">Cancel</a><button class="submit-button" type="submit">{{ 'Save Changes' if edit_project_id else 'Add Project' }}</button></div>
         <p class="form-message" id="project-message" role="status"></p>
       </form>
       <aside class="preview-column"><h2>Project Preview</h2><section class="preview-card"><div class="preview-banner"><div class="preview-avatar entity-preview-avatar" id="preview-avatar">P</div><strong id="preview-name">New Project</strong></div><div class="preview-details"><div class="preview-designation" id="preview-client">No client linked</div><div class="preview-rule"></div><p><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="15" rx="1"/><path d="M8 5V3h8v2M3 10h18m-12 4h6"/></svg><span id="preview-code">DFP-0001</span></p><p><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/></svg><span id="preview-status">Active</span></p></div></section></aside>
@@ -54,7 +54,7 @@
         <a class="mobile-nav-link active" href="/" aria-label="Home"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7h-6v7H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></a>
         <a class="mobile-nav-link" href="/documents"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m16 16 4 4"/></svg><span>Documents</span></a>
         <span class="mobile-nav-spacer" aria-hidden="true"></span>
-        <button class="mobile-nav-link entity-nav-toggle" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="mobile-entity-menu" aria-label="Show entity pages"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="1"/><circle cx="12" cy="10" r="2.2"/><path d="M8.5 16c.7-2.5 6.3-2.5 7 0M8 3v4M16 3v4"/></svg><span>Entities</span></button>
+        <button class="mobile-nav-link entity-nav-toggle" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="mobile-entity-menu" aria-label="Show entity pages"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="1"/><circle cx="12" cy="10" r="2.2"/><path d="M8.5 16c.7-2.5 6.3-2.5 7 0M8 3v4M16 3v4"/></svg><span>DC</span></button>
         <a class="mobile-nav-link" href="/profile"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 20c.5-4.2 3-6 7.5-6s7 1.8 7.5 6z"/></svg><span>Profile</span></a>
       </div>
       <div class="mobile-entity-menu" id="mobile-entity-menu" hidden>

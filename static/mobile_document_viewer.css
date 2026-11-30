@@ -62,3 +62,9 @@
   .viewer-canvas.pdf-native-preview .viewer-page-scroll{padding-right:16px;padding-left:16px}
   .viewer-canvas.pdf-native-preview .document-page{width:calc(100vw - 32px)}
 }
+
+@media(max-width:700px){.viewer-canvas.image-native-preview{height:auto;min-height:0;overflow:visible}.viewer-canvas.image-native-preview .viewer-page-scroll{height:auto;overflow:visible;padding:71px 24px 35px}.viewer-canvas.image-native-preview .document-page{width:calc(100vw - 48px);height:auto;aspect-ratio:var(--uploaded-image-ratio,1)}.viewer-canvas.image-native-preview .actual-image{object-fit:fill}}
+@media(max-width:380px){.viewer-canvas.image-native-preview .viewer-page-scroll{padding-right:16px;padding-left:16px}.viewer-canvas.image-native-preview .document-page{width:calc(100vw - 32px)}}
+
+@media(max-width:700px){.viewer-canvas:fullscreen{height:100dvh;min-height:100dvh;overflow:hidden}.viewer-canvas:fullscreen .viewer-page-scroll{position:absolute;inset:0;height:100%;overflow:auto;padding:71px 24px 35px}}
+@media(max-width:380px){.viewer-canvas:fullscreen .viewer-page-scroll{padding-right:16px;padding-left:16px}}

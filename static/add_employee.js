@@ -3,7 +3,10 @@ const photoInput = document.querySelector('#photo-input');
 const photoPreview = document.querySelector('#photo-preview');
 const previewAvatar = document.querySelector('#preview-avatar');
 const message = document.querySelector('#form-message');
+const editEmployeeId = document.body.dataset.editEmployeeId;
+const removePhotoFlag = document.querySelector('#remove-photo-flag');
 let photoUrl = null;
+let hasExistingPhoto = false;
 
 async function loadNextEmployeeCode() {
   try {
@@ -26,9 +29,46 @@ function updatePreview() {
   document.querySelector('#preview-email').textContent = email || 'email@example.com';
   document.querySelector('#preview-designation').textContent = designation || 'Designation';
   document.querySelector('#preview-id').textContent = employeeCode;
-  if (!photoUrl) {
+  if (!photoUrl && !hasExistingPhoto) {
     const initials = name.split(/\s+/).filter(Boolean).map((part) => part[0]).join('').slice(0, 2).toUpperCase();
     previewAvatar.textContent = initials || 'A';
+  }
+}
+
+function selectOption(select, value) {
+  if (!value) return;
+  if (![...select.options].some((option) => option.value === value)) {
+    select.add(new Option(value, value));
+  }
+  select.value = value;
+}
+
+async function loadEmployeeForEdit() {
+  try {
+    const response = await fetch('/api/employees');
+    if (!response.ok) throw new Error('Unable to load this employee.');
+    const employees = await response.json();
+    const employee = employees.find((item) => Number(item.id) === Number(editEmployeeId));
+    if (!employee) throw new Error('Employee not found.');
+    document.querySelector('#employee-name').value = employee.name || '';
+    document.querySelector('#employee-code').value = employee.employee_code || '';
+    document.querySelector('#employee-email').value = employee.email || '';
+    selectOption(document.querySelector('#employee-designation'), employee.designation || 'Employee');
+    selectOption(document.querySelector('#employee-department'), employee.department || '');
+    selectOption(document.querySelector('#employee-status'), employee.status || 'Active');
+    if (employee.photo_filename) {
+      const imageUrl = `/employee-photos/${encodeURIComponent(employee.photo_filename)}`;
+      const image = document.createElement('img');
+      image.src = imageUrl;
+      image.alt = 'Employee photo';
+      photoPreview.replaceChildren(image);
+      previewAvatar.replaceChildren(image.cloneNode());
+      hasExistingPhoto = true;
+    }
+    updatePreview();
+  } catch (error) {
+    message.textContent = error.message;
+    form.querySelector('.submit-button').disabled = true;
   }
 }
 
@@ -45,6 +85,8 @@ photoInput.addEventListener('change', () => {
     return;
   }
   if (photoUrl) URL.revokeObjectURL(photoUrl);
+  hasExistingPhoto = false;
+  removePhotoFlag.value = '0';
   photoUrl = URL.createObjectURL(file);
   const image = document.createElement('img');
   image.src = photoUrl;
@@ -57,6 +99,8 @@ document.querySelector('#remove-photo').addEventListener('click', () => {
   photoInput.value = '';
   if (photoUrl) URL.revokeObjectURL(photoUrl);
   photoUrl = null;
+  hasExistingPhoto = false;
+  removePhotoFlag.value = editEmployeeId ? '1' : '0';
   photoPreview.innerHTML = '<svg viewBox="0 0 24 24"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/><path d="M18 4v4m-2-2h4"/></svg>';
   previewAvatar.textContent = 'A';
   updatePreview();
@@ -67,17 +111,21 @@ form.addEventListener('submit', async (event) => {
   message.textContent = '';
   const submit = form.querySelector('.submit-button');
   submit.disabled = true;
-  submit.textContent = 'Adding…';
+  submit.textContent = editEmployeeId ? 'Saving…' : 'Adding…';
   try {
-    const response = await fetch('/api/employees', { method: 'POST', body: new FormData(form) });
+    const response = await fetch(editEmployeeId ? `/api/employees/${editEmployeeId}` : '/api/employees', {
+      method: editEmployeeId ? 'PUT' : 'POST',
+      body: new FormData(form),
+    });
     const result = await response.json();
-    if (!response.ok) throw new Error(result.error || 'Could not add employee.');
-    window.location.href = '/?employee_added=1';
+    if (!response.ok) throw new Error(result.error || (editEmployeeId ? 'Could not update employee.' : 'Could not add employee.'));
+    window.location.href = editEmployeeId ? '/employees' : '/?employee_added=1';
   } catch (error) {
     message.textContent = error.message;
     submit.disabled = false;
-    submit.textContent = 'Add Employee';
+    submit.textContent = editEmployeeId ? 'Save Changes' : 'Add Employee';
   }
 });
 
-loadNextEmployeeCode();
+if (editEmployeeId) loadEmployeeForEdit();
+else loadNextEmployeeCode();

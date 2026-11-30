@@ -7,16 +7,16 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Sanchez&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/static/styles.css" />
+    <link rel="stylesheet" href="/static/styles.css?v=20261130-10" />
 
     <link rel="stylesheet" href="/static/upload_document.css" />
-    <link rel="stylesheet" href="/static/responsive.css" />
-    <link rel="stylesheet" href="/static/mobile_dashboard.css" />
-    <link rel="stylesheet" href="/static/mobile_upload_document.css" />
+    <link rel="stylesheet" href="/static/responsive.css?v=20261130-1" />
+    <link rel="stylesheet" href="/static/mobile_dashboard.css?v=20261130-29" />
+    <link rel="stylesheet" href="/static/mobile_upload_document.css?v=20261126-19" />
   </head>
   <body class="upload-page">
     <aside class="sidebar">
-      <a class="brand" href="/" aria-label="DesFlyer home"><img class="brand-logo" src="/static/desflyer-doccontrol-logo.png" alt="DesFlyer Document Control" /></a>
+      <a class="brand" href="/" aria-label="DesFlyer home"><img class="brand-logo" src="/static/desflyer-login-logo.png" alt="DesFlyer" /></a>
       <nav class="side-nav" aria-label="Main navigation">
         <a class="nav-link" href="/"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/><rect x="14" y="14" width="6" height="6"/></svg>Dashboard</a>
         <a class="nav-link active" href="/documents/upload"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M12 16V9m-3 3 3-3 3 3"/></svg>Upload Document</a>
@@ -77,7 +77,7 @@
         <a class="mobile-nav-link active" href="/" aria-label="Home"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7h-6v7H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></a>
         <a class="mobile-nav-link" href="/documents"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m16 16 4 4"/></svg><span>Documents</span></a>
         <span class="mobile-nav-spacer" aria-hidden="true"></span>
-        <button class="mobile-nav-link entity-nav-toggle" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="mobile-entity-menu" aria-label="Show entity pages"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="1"/><circle cx="12" cy="10" r="2.2"/><path d="M8.5 16c.7-2.5 6.3-2.5 7 0M8 3v4M16 3v4"/></svg><span>Entities</span></button>
+        <button class="mobile-nav-link entity-nav-toggle" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="mobile-entity-menu" aria-label="Show entity pages"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="1"/><circle cx="12" cy="10" r="2.2"/><path d="M8.5 16c.7-2.5 6.3-2.5 7 0M8 3v4M16 3v4"/></svg><span>DC</span></button>
         <a class="mobile-nav-link" href="/profile"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 20c.5-4.2 3-6 7.5-6s7 1.8 7.5 6z"/></svg><span>Profile</span></a>
       </div>
       <div class="mobile-entity-menu" id="mobile-entity-menu" hidden>

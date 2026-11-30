@@ -33,6 +33,7 @@ function renderRows() {
   const start = (currentPage - 1) * rowsPerPage;
   const pageRows = visibleDocuments.slice(start, start + rowsPerPage);
   const tbody = document.querySelector('#owner-document-rows');
+  document.querySelector('.employee-content').style.setProperty('--mobile-document-rows', pageRows.length);
   tbody.innerHTML = pageRows.map((doc) => {
     const priority = (doc.priority || 'Medium').toLowerCase();
     const imageClass = ['JPG', 'JPEG', 'PNG'].includes(doc.format) ? ' image' : '';
@@ -85,7 +86,15 @@ async function load() {
     document.querySelector('#owner-breadcrumb').textContent = `${owner.name}’s Documents`;
     document.querySelector('#owner-heading').textContent = `${typeLabel} Documents`;
     document.querySelector('#owner-description').textContent = `View and manage documents associated with this ${ownerType}.`;
-    document.querySelector('#owner-avatar').textContent = initials(owner.name);
+    const ownerAvatar = document.querySelector('#owner-avatar');
+    ownerAvatar.textContent = initials(owner.name);
+    if (owner.photo_filename) {
+      const photo = document.createElement('img');
+      photo.src = `/profile-photos/${encodeURIComponent(owner.photo_filename)}`;
+      photo.alt = `${owner.name} profile photo`;
+      photo.onerror = () => { photo.remove(); ownerAvatar.textContent = initials(owner.name); };
+      ownerAvatar.replaceChildren(photo);
+    }
     document.querySelector('#owner-name').textContent = owner.name;
     document.querySelector('#owner-status').textContent = owner.status || 'Active';
     document.querySelector('#owner-code').textContent = code;

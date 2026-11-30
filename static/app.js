@@ -110,7 +110,8 @@ filePicker.addEventListener('change', async () => {
 
 document.querySelector('#quick-add').addEventListener('click', () => { window.location.href = '/employees/new'; });
 
-document.querySelector('#archive').addEventListener('click', () => { window.location.href = '/documents?archived=true'; });
+document.querySelector('#quick-explore').addEventListener('click', () => { window.location.href = '/documents'; });
+document.querySelector('#quick-categories').addEventListener('click', () => { window.location.href = '/profile#profile-categories'; });
 
 document.querySelectorAll('.nav-link').forEach((link) => link.addEventListener('click', () => {
   document.querySelector('.nav-link.active')?.classList.remove('active');

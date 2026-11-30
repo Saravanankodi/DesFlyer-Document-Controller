@@ -66,12 +66,10 @@ function renderRows(items) {
 function updateSelection() {
   const selected = [...document.querySelectorAll('.row-select:checked')];
   const toolbar = document.querySelector('#bulk-toolbar');
-  const archiveButton = document.querySelector('#archive-selected');
-  const isArchivedView = document.querySelector('#archived-filter').checked;
+  const deleteButton = document.querySelector('#delete-selected');
   toolbar.hidden = selected.length === 0;
   document.querySelector('#selection-count').textContent = `${selected.length} selected`;
-  archiveButton.disabled = isArchivedView;
-  archiveButton.title = isArchivedView ? 'These documents are already archived.' : 'Archive selected documents';
+  deleteButton.disabled = selected.length === 0;
   const allBoxes = [...document.querySelectorAll('.row-select')];
   document.querySelector('#select-all').checked = allBoxes.length > 0 && selected.length === allBoxes.length;
 }
@@ -171,31 +169,31 @@ document.querySelector('#select-all').addEventListener('change', (event) => {
   document.querySelectorAll('.row-select').forEach((checkbox) => { checkbox.checked = event.target.checked; });
   updateSelection();
 });
-const archiveDialog = document.querySelector('#archive-confirm-dialog');
-const archiveConfirmButton = document.querySelector('#archive-confirm');
-let pendingArchiveIds = [];
-document.querySelector('#archive-selected').addEventListener('click', () => {
-  pendingArchiveIds = [...document.querySelectorAll('.row-select:checked')].map((checkbox) => Number(checkbox.value));
-  if (!pendingArchiveIds.length) return;
-  const count = pendingArchiveIds.length;
-  document.querySelector('#archive-confirm-message').textContent = `Archive ${count} selected document${count === 1 ? '' : 's'}? They will be moved out of the active documents list.`;
-  archiveDialog.showModal();
+const deleteDialog = document.querySelector('#delete-confirm-dialog');
+const deleteConfirmButton = document.querySelector('#delete-confirm');
+let pendingDeleteIds = [];
+document.querySelector('#delete-selected').addEventListener('click', () => {
+  pendingDeleteIds = [...document.querySelectorAll('.row-select:checked')].map((checkbox) => Number(checkbox.value));
+  if (!pendingDeleteIds.length) return;
+  const count = pendingDeleteIds.length;
+  document.querySelector('#delete-confirm-message').textContent = `Permanently delete ${count} selected document${count === 1 ? '' : 's'} and its uploaded file${count === 1 ? '' : 's'}? This cannot be undone.`;
+  deleteDialog.showModal();
 });
-document.querySelector('#archive-cancel').addEventListener('click', () => archiveDialog.close());
-archiveConfirmButton.addEventListener('click', async () => {
-  if (!pendingArchiveIds.length) return;
-  archiveConfirmButton.disabled = true;
+document.querySelector('#delete-cancel').addEventListener('click', () => deleteDialog.close());
+deleteConfirmButton.addEventListener('click', async () => {
+  if (!pendingDeleteIds.length) return;
+  deleteConfirmButton.disabled = true;
   try {
-    const response = await fetch('/api/documents/bulk-archive', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: pendingArchiveIds }) });
+    const response = await fetch('/api/documents/bulk-delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ ids: pendingDeleteIds }) });
     const result = await response.json();
-    if (!response.ok) throw new Error(result.error || 'Archive action failed.');
-    if (!result.updated) throw new Error('No active selected documents were found to archive.');
-    archiveDialog.close();
-    showToast(`${result.updated} document${result.updated === 1 ? '' : 's'} archived.`);
-    pendingArchiveIds = [];
+    if (!response.ok) throw new Error(result.error || 'Delete action failed.');
+    if (!result.deleted) throw new Error('No selected documents were found to delete.');
+    deleteDialog.close();
+    showToast(`${result.deleted} document${result.deleted === 1 ? '' : 's'} deleted.`);
+    pendingDeleteIds = [];
     await loadDocuments();
   } catch (error) { showToast(error.message); }
-  finally { archiveConfirmButton.disabled = false; }
+  finally { deleteConfirmButton.disabled = false; }
 });
 document.querySelector('#more-filters-toggle').addEventListener('click', () => {
   const filters = document.querySelector('#more-filters');

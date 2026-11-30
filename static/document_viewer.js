@@ -34,6 +34,28 @@ function setZoom(value) {
   document.querySelector('#zoom-level').textContent = `${Math.round(zoom * 100)}%`;
 }
 
+async function toggleFullscreen() {
+  const canvas = document.querySelector('.viewer-canvas');
+  try {
+    if (document.fullscreenElement === canvas) {
+      await document.exitFullscreen();
+    } else if (canvas.requestFullscreen) {
+      await canvas.requestFullscreen();
+    } else {
+      toast('Fullscreen is not supported in this browser.');
+    }
+  } catch (error) {
+    toast('Could not open the document in fullscreen.');
+  }
+}
+
+function updateFullscreenButton() {
+  const button = document.querySelector('#fit-page');
+  const isFullscreen = document.fullscreenElement === document.querySelector('.viewer-canvas');
+  button.setAttribute('aria-label', isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen');
+  button.title = isFullscreen ? 'Exit fullscreen' : 'Enter fullscreen';
+}
+
 async function downloadDocument() {
   try {
     const response = await fetch(`/api/documents/${documentId}/download`);
@@ -93,8 +115,14 @@ async function loadDocument() {
           document.querySelector('#pdf-preview').hidden = false;
           document.querySelector('#mock-document').hidden = true;
         } else {
-          document.querySelector('#image-preview').src = previewUrl;
-          document.querySelector('#image-preview').hidden = false;
+          const imagePreview = document.querySelector('#image-preview');
+          imagePreview.addEventListener('load', () => {
+            const aspectRatio = imagePreview.naturalWidth / imagePreview.naturalHeight;
+            document.querySelector('.viewer-canvas').classList.add('image-native-preview');
+            document.querySelector('#document-page').style.setProperty('--uploaded-image-ratio', aspectRatio);
+          }, { once: true });
+          imagePreview.src = previewUrl;
+          imagePreview.hidden = false;
           document.querySelector('#mock-document').hidden = true;
         }
       }
@@ -109,7 +137,8 @@ document.querySelector('#page-prev').addEventListener('click', () => setPage(pag
 document.querySelector('#page-next').addEventListener('click', () => setPage(page + 1));
 document.querySelector('#zoom-out').addEventListener('click', () => setZoom(zoom - .1));
 document.querySelector('#zoom-in').addEventListener('click', () => setZoom(zoom + .1));
-document.querySelector('#fit-page').addEventListener('click', () => setZoom(1));
+document.querySelector('#fit-page').addEventListener('click', toggleFullscreen);
+document.addEventListener('fullscreenchange', updateFullscreenButton);
 document.querySelector('#viewer-download').addEventListener('click', downloadDocument);
 document.querySelector('#info-download').addEventListener('click', downloadDocument);
 

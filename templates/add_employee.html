@@ -3,20 +3,20 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Add Employee — DesFlyer</title>
+    <title>{{ 'Edit Employee' if edit_employee_id else 'Add Employee' }} — DesFlyer</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Sanchez&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/static/styles.css" />
+    <link rel="stylesheet" href="/static/styles.css?v=20261130-10" />
 
     <link rel="stylesheet" href="/static/add_employee.css" />
-    <link rel="stylesheet" href="/static/responsive.css" />
-    <link rel="stylesheet" href="/static/mobile_dashboard.css" />
-    <link rel="stylesheet" href="/static/mobile_add_employee.css" />
+    <link rel="stylesheet" href="/static/responsive.css?v=20261130-1" />
+    <link rel="stylesheet" href="/static/mobile_dashboard.css?v=20261130-29" />
+    <link rel="stylesheet" href="/static/mobile_add_employee.css?v=20261126-20" />
   </head>
-  <body class="add-page">
+  <body class="add-page" data-edit-employee-id="{{ edit_employee_id or '' }}">
     <aside class="sidebar">
-      <a class="brand" href="/" aria-label="DesFlyer home"><img class="brand-logo" src="/static/desflyer-doccontrol-logo.png" alt="DesFlyer Document Control" /></a>
+      <a class="brand" href="/" aria-label="DesFlyer home"><img class="brand-logo" src="/static/desflyer-login-logo.png" alt="DesFlyer" /></a>
       <nav class="side-nav" aria-label="Main navigation">
         <a class="nav-link" href="/"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/><rect x="14" y="14" width="6" height="6"/></svg>Dashboard</a>
         <a class="nav-link" href="/documents/upload"><svg viewBox="0 0 24 24"><path d="M6 3.5h8l4 4V20H6z"/><path d="M14 3.5v4h4M9 12h6M9 16h6"/></svg>Upload Documents</a>
@@ -32,20 +32,20 @@
     </aside>
 
     <header class="add-topbar">
-      <div class="breadcrumbs"><a href="/">Dashboard</a><span>›</span><a href="/employees">Employees</a><span>›</span><strong>Add Employee</strong></div>
+      <div class="breadcrumbs"><a href="/">Dashboard</a><span>›</span><a href="/employees">Employees</a><span>›</span><strong>{{ 'Edit Employee' if edit_employee_id else 'Add Employee' }}</strong></div>
       <div class="user-avatar" aria-label="Account">A</div>
     </header>
 
     <main class="add-main">
       <div class="add-content">
-        <header class="add-heading"><h1>Add Employee</h1><p>Create a new employee profile to grant access to Desflyer.</p></header>
+        <header class="add-heading"><h1>{{ 'Edit Employee' if edit_employee_id else 'Add Employee' }}</h1><p>{{ 'Update this employee profile.' if edit_employee_id else 'Create a new employee profile to grant access to Desflyer.' }}</p></header>
         <div class="add-columns">
           <form class="employee-form" id="employee-form">
             <section class="photo-section">
               <label class="field-label" for="photo-input">Employee Photo</label>
               <div class="photo-row">
                 <div class="photo-placeholder" id="photo-preview"><svg viewBox="0 0 24 24"><path d="M4 8h3l1.5-2h7L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/><path d="M18 4v4m-2-2h4"/></svg></div>
-                <div class="photo-controls"><input id="photo-input" name="photo" type="file" accept="image/jpeg,image/png" hidden /><button type="button" class="outline-button" id="choose-photo">Upload Photo</button><button type="button" class="remove-photo" id="remove-photo">Remove</button><small>Recommended format: JPG, PNG. Max size 2MB.</small></div>
+                <div class="photo-controls"><input id="photo-input" name="photo" type="file" accept="image/jpeg,image/png" hidden /><input type="hidden" id="remove-photo-flag" name="remove_photo" value="0" /><button type="button" class="outline-button" id="choose-photo">Upload Photo</button><button type="button" class="remove-photo" id="remove-photo">Remove</button><small>Recommended format: JPG, PNG. Max size 2MB.</small></div>
               </div>
             </section>
             <div class="field-grid">
@@ -53,9 +53,10 @@
               <label class="field"><span class="field-label">Employee ID</span><input name="employee_code" id="employee-code" value="DFE-0001" readonly /></label>
               <label class="field"><span class="field-label">Email Address</span><input name="email" id="employee-email" type="email" placeholder="jane.doe@company.com" required /></label>
               <label class="field"><span class="field-label">Designation</span><select name="designation" id="employee-designation" required><option value="" selected disabled>Select Designation</option><option>UI/UX Designer</option><option>Software Engineer</option><option>HR Manager</option><option>Data Analyst</option><option>Product Manager</option><option>Other</option></select></label>
+              <label class="field department-field"><span class="field-label">Department</span><select name="department" id="employee-department" required><option value="" selected disabled>Select Department</option><option>Design</option><option>Engineering</option><option>Human Resources</option><option>Finance</option><option>Legal</option><option>Operations</option><option>Sales</option></select></label>
+              <label class="field employee-status-field"><span class="field-label">Status</span><select name="status" id="employee-status" required><option>Active</option><option>Inactive</option></select></label>
             </div>
-            <label class="field department-field"><span class="field-label">Department</span><select name="department" id="employee-department" required><option value="" selected disabled>Select Department</option><option>Design</option><option>Engineering</option><option>Human Resources</option><option>Finance</option><option>Legal</option><option>Operations</option><option>Sales</option></select></label>
-            <div class="form-actions"><a class="outline-button cancel-button" href="/">Cancel</a><button class="submit-button" type="submit">Add Employee</button></div>
+            <div class="form-actions"><a class="outline-button cancel-button" href="/employees">Cancel</a><button class="submit-button" type="submit">{{ 'Save Changes' if edit_employee_id else 'Add Employee' }}</button></div>
             <p class="form-message" id="form-message" role="status"></p>
           </form>
 
@@ -80,7 +81,7 @@
         <a class="mobile-nav-link active" href="/" aria-label="Home"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7h-6v7H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></a>
         <a class="mobile-nav-link" href="/documents"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m16 16 4 4"/></svg><span>Documents</span></a>
         <span class="mobile-nav-spacer" aria-hidden="true"></span>
-        <button class="mobile-nav-link entity-nav-toggle" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="mobile-entity-menu" aria-label="Show entity pages"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="1"/><circle cx="12" cy="10" r="2.2"/><path d="M8.5 16c.7-2.5 6.3-2.5 7 0M8 3v4M16 3v4"/></svg><span>Entities</span></button>
+        <button class="mobile-nav-link entity-nav-toggle" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="mobile-entity-menu" aria-label="Show entity pages"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="1"/><circle cx="12" cy="10" r="2.2"/><path d="M8.5 16c.7-2.5 6.3-2.5 7 0M8 3v4M16 3v4"/></svg><span>DC</span></button>
         <a class="mobile-nav-link" href="/profile"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 20c.5-4.2 3-6 7.5-6s7 1.8 7.5 6z"/></svg><span>Profile</span></a>
       </div>
       <div class="mobile-entity-menu" id="mobile-entity-menu" hidden>

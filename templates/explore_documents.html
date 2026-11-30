@@ -7,18 +7,18 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Sanchez&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
-    <link rel="stylesheet" href="/static/styles.css" />
+    <link rel="stylesheet" href="/static/styles.css?v=20261130-10" />
 
-    <link rel="stylesheet" href="/static/explore_documents.css" />
+    <link rel="stylesheet" href="/static/explore_documents.css?v=20261130-7" />
     <link rel="stylesheet" href="/static/explore_employee_link.css" />
     <link rel="stylesheet" href="/static/share_popover.css" />
-    <link rel="stylesheet" href="/static/responsive.css" />
-    <link rel="stylesheet" href="/static/mobile_dashboard.css" />
-    <link rel="stylesheet" href="/static/mobile_explore_documents.css" />
+    <link rel="stylesheet" href="/static/responsive.css?v=20261130-2" />
+    <link rel="stylesheet" href="/static/mobile_dashboard.css?v=20261130-29" />
+    <link rel="stylesheet" href="/static/mobile_explore_documents.css?v=20261130-3" />
   </head>
   <body class="explore-page">
     <aside class="sidebar">
-      <a class="brand" href="/" aria-label="DesFlyer home"><img class="brand-logo" src="/static/desflyer-doccontrol-logo.png" alt="DesFlyer Document Control" /></a>
+      <a class="brand" href="/" aria-label="DesFlyer home"><img class="brand-logo" src="/static/desflyer-login-logo.png" alt="DesFlyer" /></a>
       <nav class="side-nav" aria-label="Main navigation">
         <a class="nav-link" href="/"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6"/><rect x="14" y="4" width="6" height="6"/><rect x="4" y="14" width="6" height="6"/><rect x="14" y="14" width="6" height="6"/></svg>Dashboard</a>
         <a class="nav-link" href="/documents/upload"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M12 16V9m-3 3 3-3 3 3"/></svg>Upload Documents</a>
@@ -46,14 +46,14 @@
           <button class="more-filters-button" type="button" id="more-filters-toggle"><svg viewBox="0 0 24 24"><path d="M4 6h16M7 12h10m-7 6h4"/></svg>More Filters</button>
           <div class="more-filters" id="more-filters" hidden><label>Uploaded from<input id="date-from" type="date" /></label><label>Uploaded to<input id="date-to" type="date" /></label><label class="archived-filter"><input id="archived-filter" type="checkbox" />Show archived documents</label><button id="clear-filters" type="button">Clear filters</button></div>
         </section>
-        <div class="bulk-toolbar" id="bulk-toolbar" hidden><span id="selection-count">0 selected</span><button type="button" id="archive-selected"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3"/></svg>Archive selected</button></div>
+        <div class="bulk-toolbar" id="bulk-toolbar" hidden><span id="selection-count">0 selected</span><button type="button" id="delete-selected"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3"/></svg>Delete selected</button></div>
         <section class="documents-table-card">
           <div class="table-scroll"><table class="documents-table"><thead><tr><th class="check-col"><input type="checkbox" id="select-all" aria-label="Select all documents" /></th><th class="document-col">Document</th><th class="employee-col">Owner</th><th class="id-col">Owner ID</th><th class="category-col">Category</th><th class="format-col">Format</th><th class="size-col">Size</th><th class="date-col">Uploaded Date</th><th class="actions-col">Actions</th></tr></thead><tbody id="document-rows"></tbody></table><div class="table-empty" id="table-empty" hidden>No documents match these filters.</div></div>
           <footer class="table-footer"><label>Rows per page: <select id="per-page"><option>10</option><option>20</option><option>50</option><option>100</option></select></label><div class="pagination"><span id="page-range">0–0 of 0</span><button id="page-prev" type="button" aria-label="Previous page">‹</button><button id="page-next" type="button" aria-label="Next page">›</button></div></footer>
         </section>
       </div>
     </main>
-    <dialog class="archive-confirm-dialog" id="archive-confirm-dialog" aria-labelledby="archive-confirm-title"><div class="archive-confirm-icon"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3"/></svg></div><h2 id="archive-confirm-title">Archive selected documents?</h2><p id="archive-confirm-message">The selected documents will be moved out of the active documents list.</p><div class="archive-confirm-actions"><button type="button" class="archive-cancel" id="archive-cancel">Cancel</button><button type="button" class="archive-confirm" id="archive-confirm">Archive documents</button></div></dialog>
+    <dialog class="delete-confirm-dialog" id="delete-confirm-dialog" aria-labelledby="delete-confirm-title"><div class="delete-confirm-icon"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3"/></svg></div><h2 id="delete-confirm-title">Delete selected documents?</h2><p id="delete-confirm-message">This permanently deletes the selected documents and their uploaded files.</p><div class="delete-confirm-actions"><button type="button" class="delete-cancel" id="delete-cancel">Cancel</button><button type="button" class="delete-confirm" id="delete-confirm">Delete documents</button></div></dialog>
     <dialog class="document-dialog" id="document-dialog"><button type="button" class="dialog-close" id="dialog-close" aria-label="Close">×</button><h2>Document Details</h2><dl id="document-details"></dl></dialog>
     <div class="explore-toast" id="explore-toast" role="status" aria-live="polite"></div>
     <script src="/static/share_popover.js"></script>
@@ -69,7 +69,7 @@
         <a class="mobile-nav-link" href="/"><svg viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7h-6v7H4a1 1 0 0 1-1-1z"/></svg><span>Home</span></a>
         <a class="mobile-nav-link active" href="/documents" aria-current="page"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m16 16 4 4"/></svg><span>Documents</span></a>
         <span class="mobile-nav-spacer" aria-hidden="true"></span>
-        <button class="mobile-nav-link entity-nav-toggle" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="mobile-entity-menu" aria-label="Show entity pages"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="1"/><circle cx="12" cy="10" r="2.2"/><path d="M8.5 16c.7-2.5 6.3-2.5 7 0M8 3v4M16 3v4"/></svg><span>Entities</span></button>
+        <button class="mobile-nav-link entity-nav-toggle" type="button" aria-haspopup="true" aria-expanded="false" aria-controls="mobile-entity-menu" aria-label="Show entity pages"><svg viewBox="0 0 24 24"><rect x="4" y="5" width="16" height="15" rx="1"/><circle cx="12" cy="10" r="2.2"/><path d="M8.5 16c.7-2.5 6.3-2.5 7 0M8 3v4M16 3v4"/></svg><span>DC</span></button>
         <a class="mobile-nav-link" href="/profile"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M4.5 20c.5-4.2 3-6 7.5-6s7 1.8 7.5 6z"/></svg><span>Profile</span></a>
       </div>
       <div class="mobile-entity-menu" id="mobile-entity-menu" hidden>

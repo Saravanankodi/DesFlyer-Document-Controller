@@ -52,14 +52,24 @@ function renderRecords() {
   rows.innerHTML = visible.map((record) => {
     const code = record.client_code || record.project_code || '—';
     const count = Number(record.document_count || 0);
+    const avatar = record.photo_filename
+      ? `<img src="/profile-photos/${encodeURIComponent(record.photo_filename)}" alt="" />`
+      : esc(initials(record.name));
     const owner = entityType === 'client' ? record.company || '—' : record.client_name || '—';
     const detail = entityType === 'client' ? record.email || '—' : record.status || 'Active';
+    const status = record.status || 'Active';
+    const ownerCell = esc(owner);
+    const statusCell = `<span class="directory-status-pill ${status.toLowerCase() === 'active' ? 'active' : 'inactive'}">${esc(status)}</span>`;
     const action = `<a class="employee-view-link" href="/${entityType}s/${Number(record.id)}/documents">View Documents →</a>`;
-    return `<tr><td><div class="directory-name"><span class="directory-avatar">${esc(initials(record.name))}</span><span>${esc(record.name)}</span></div></td><td>${esc(code)}</td><td>${esc(owner)}</td><td>${esc(detail)}</td><td class="document-count-cell">${count ? `${count} documents` : '<span class="no-documents">0 documents</span>'}</td><td>${action}</td></tr>`;
+    return entityType === 'client'
+      ? `<tr><td><div class="directory-name"><span class="directory-avatar">${avatar}</span><span>${esc(record.name)}</span></div></td><td>${esc(code)}</td><td>${ownerCell}</td><td>${statusCell}</td><td>${esc(detail)}</td><td class="document-count-cell">${count ? `${count} documents` : '<span class="no-documents">0 documents</span>'}</td><td><div class="directory-row-actions">${action}<a class="employee-row-icon edit-entity" href="/${entityType}s/${Number(record.id)}/edit" aria-label="Edit ${esc(record.name)}" title="Edit ${entityType}"><svg viewBox="0 0 24 24"><path d="m14 5 5 5M4 20l4.5-1 10-10a2.1 2.1 0 0 0-3-3l-10 10z"/></svg></a><button class="employee-row-icon delete-entity" type="button" data-entity-id="${Number(record.id)}" aria-label="Delete ${esc(record.name)}" title="Delete ${entityType}"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3"/></svg></button></div></td></tr>`
+      : `<tr><td><div class="directory-name"><span class="directory-avatar">${avatar}</span><span>${esc(record.name)}</span></div></td><td>${esc(code)}</td><td>${ownerCell}</td><td>${statusCell}</td><td class="document-count-cell">${count ? `${count} documents` : '<span class="no-documents">0 documents</span>'}</td><td><div class="directory-row-actions">${action}<a class="employee-row-icon edit-entity" href="/${entityType}s/${Number(record.id)}/edit" aria-label="Edit ${esc(record.name)}" title="Edit ${entityType}"><svg viewBox="0 0 24 24"><path d="m14 5 5 5M4 20l4.5-1 10-10a2.1 2.1 0 0 0-3-3l-10 10z"/></svg></a><button class="employee-row-icon delete-entity" type="button" data-entity-id="${Number(record.id)}" aria-label="Delete ${esc(record.name)}" title="Delete ${entityType}"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3"/></svg></button></div></td></tr>`;
   }).join('');
 
   document.querySelector('#entity-empty').hidden = filtered.length !== 0;
-  document.querySelector('#entity-footer-count').textContent = `Showing ${filtered.length ? start + 1 : 0}–${Math.min(start + pageSize, filtered.length)} of ${filtered.length} ${entityType} records`;
+  const rangeText = `Showing ${filtered.length ? start + 1 : 0}–${Math.min(start + pageSize, filtered.length)} of ${filtered.length} ${entityType} records`;
+  document.querySelector('#entity-footer-count').textContent = rangeText;
+  document.querySelector('.employees-content').style.setProperty('--mobile-visible-rows', Math.max(1, visible.length));
   document.querySelector('#entity-prev').disabled = currentPage <= 1;
   document.querySelector('#entity-next').disabled = currentPage >= pages;
   const pageNumbers = document.querySelector('#entity-page-numbers');
@@ -75,10 +85,8 @@ function renderRecords() {
   const withDocuments = records.filter((record) => Number(record.document_count || 0) > 0).length;
   document.querySelector('#entity-total').textContent = records.length.toLocaleString();
   document.querySelector('#entity-doc-total').textContent = totalDocs.toLocaleString();
-  document.querySelector('#entity-third-label').textContent = entityType === 'client' ? 'Clients with Documents' : 'Active Projects';
-  document.querySelector('#entity-third-total').textContent = (entityType === 'client'
-    ? withDocuments
-    : records.filter((record) => (record.status || 'Active') === 'Active').length).toLocaleString();
+  document.querySelector('#entity-third-label').textContent = (entityType === 'client' ? 'Clients' : 'Projects') + ' with Documents';
+  document.querySelector('#entity-third-total').textContent = withDocuments.toLocaleString();
 }
 
 async function loadRecords() {
@@ -109,6 +117,37 @@ sortNode.addEventListener('change', () => { currentPage = 1; renderRecords(); })
 pageSizeNode.addEventListener('change', () => { currentPage = 1; renderRecords(); });
 document.querySelector('#entity-prev').addEventListener('click', () => { currentPage -= 1; renderRecords(); });
 document.querySelector('#entity-next').addEventListener('click', () => { currentPage += 1; renderRecords(); });
+rows.addEventListener('click', (event) => {
+  const button = event.target.closest('.delete-entity');
+  if (!button) return;
+  const record = records.find((item) => Number(item.id) === Number(button.dataset.entityId));
+  if (!record) return;
+  document.querySelector('#entity-delete-title').textContent = `Delete ${entityType}?`;
+  document.querySelector('#entity-delete-message').textContent = `Delete “${record.name}”? Records with linked documents${entityType === 'client' ? ' or projects' : ''} cannot be deleted.`;
+  document.querySelector('#entity-delete-confirm').textContent = `Delete ${entityType}`;
+  document.querySelector('#entity-delete-dialog').dataset.entityId = String(record.id);
+  document.querySelector('#entity-delete-dialog').showModal();
+});
+document.querySelector('#entity-delete-cancel').addEventListener('click', () => document.querySelector('#entity-delete-dialog').close());
+document.querySelector('#entity-delete-confirm').addEventListener('click', async (event) => {
+  const button = event.currentTarget;
+  const deleteDialog = document.querySelector('#entity-delete-dialog');
+  button.disabled = true;
+  try {
+    const response = await fetch(`${endpoint}/${deleteDialog.dataset.entityId}`, { method: 'DELETE' });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || `Could not delete this ${entityType}.`);
+    deleteDialog.close();
+    records = records.filter((record) => Number(record.id) !== Number(deleteDialog.dataset.entityId));
+    renderRecords();
+    const toast = document.querySelector('#employees-toast');
+    toast.textContent = `${entityType[0].toUpperCase()}${entityType.slice(1)} deleted.`;
+    toast.classList.add('visible');
+    window.setTimeout(() => toast.classList.remove('visible'), 2400);
+  } catch (error) {
+    document.querySelector('#entity-delete-message').textContent = error.message;
+  } finally { button.disabled = false; }
+});
 document.querySelectorAll('[data-open-form]').forEach((button) => button.addEventListener('click', () => dialog.showModal()));
 document.querySelectorAll('[data-close-form]').forEach((button) => button.addEventListener('click', () => dialog.close()));
 dialog.addEventListener('click', (event) => { if (event.target === dialog) dialog.close(); });

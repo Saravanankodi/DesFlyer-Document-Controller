@@ -8,6 +8,16 @@ const rangeNode = document.querySelector('#employee-range');
 const emptyNode = document.querySelector('#directory-empty');
 let employeeList = [];
 let page = 1;
+let pendingDeleteEmployeeId = null;
+let toastTimer = null;
+
+function showToast(message) {
+  const toast = document.querySelector('#employees-toast');
+  toast.textContent = message;
+  toast.classList.add('visible');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => toast.classList.remove('visible'), 2800);
+}
 
 const escapeHtml = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
   '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
@@ -55,10 +65,13 @@ function render() {
     const action = count
       ? `<a class="employee-view-link" href="/employees/${Number(employee.id)}/documents">View Documents →</a>`
       : `<a class="employee-view-link" href="/documents/upload?employee_id=${Number(employee.id)}">Upload Document →</a>`;
-    return `<tr><td><div class="directory-name"><span class="directory-avatar">${escapeHtml(initials(employee.name))}</span><span>${escapeHtml(employee.name)}</span></div></td><td>${escapeHtml(employee.employee_code || '—')}</td><td>${escapeHtml(employee.designation || '—')}</td><td class="document-count-cell">${count ? `${count} documents` : '<span class="no-documents">0 documents</span>'}</td><td>${escapeHtml(formatDate(employee.last_updated))}</td><td>${action}</td></tr>`;
+    const status = employee.status || 'Active';
+    return `<tr><td><div class="directory-name"><span class="directory-avatar">${escapeHtml(initials(employee.name))}</span><span>${escapeHtml(employee.name)}</span></div></td><td>${escapeHtml(employee.employee_code || '—')}</td><td>${escapeHtml(employee.designation || '—')}</td><td><span class="directory-status-pill ${(status).toLowerCase() === 'active' ? 'active' : 'inactive'}">${escapeHtml(status)}</span></td><td class="document-count-cell">${count ? `${count} documents` : '<span class="no-documents">0 documents</span>'}</td><td>${escapeHtml(formatDate(employee.last_updated))}</td><td><div class="directory-row-actions">${action}<button class="employee-row-icon edit-employee" type="button" data-employee-id="${Number(employee.id)}" aria-label="Edit ${escapeHtml(employee.name)}" title="Edit employee"><svg viewBox="0 0 24 24"><path d="m14 5 5 5M4 20l4.5-1 10-10a2.1 2.1 0 0 0-3-3l-10 10z"/></svg></button><button class="employee-row-icon delete-employee" type="button" data-employee-id="${Number(employee.id)}" aria-label="Delete ${escapeHtml(employee.name)}" title="Delete employee"><svg viewBox="0 0 24 24"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 14h10l1-14M9 7V4h6v3"/></svg></button></div></td></tr>`;
   }).join('');
   emptyNode.hidden = items.length !== 0;
-  rangeNode.textContent = `Showing ${items.length ? start + 1 : 0}–${Math.min(start + pageSize, items.length)} of ${items.length} employees`;
+  const rangeText = `Showing ${items.length ? start + 1 : 0}–${Math.min(start + pageSize, items.length)} of ${items.length} employees`;
+  rangeNode.textContent = rangeText;
+  document.querySelector('.employees-content').style.setProperty('--mobile-visible-rows', Math.max(1, visible.length));
   document.querySelector('#employee-prev').disabled = page <= 1;
   document.querySelector('#employee-next').disabled = page >= pages;
   const pageNumbers = document.querySelector('#page-numbers');
@@ -81,6 +94,7 @@ async function loadEmployees() {
     document.querySelector('#total-employees').textContent = employeeList.length.toLocaleString();
     document.querySelector('#employees-with-documents').textContent = withDocuments.toLocaleString();
     document.querySelector('#total-documents').textContent = Number(dashboard.total_documents ?? employeeList.reduce((sum, employee) => sum + Number(employee.document_count || 0), 0)).toLocaleString();
+    designationNode.querySelectorAll('option:not(:first-child)').forEach((option) => option.remove());
     const designations = [...new Set(employeeList.map((employee) => employee.designation).filter(Boolean))].sort((a, b) => a.localeCompare(b));
     designationNode.insertAdjacentHTML('beforeend', designations.map((designation) => `<option value="${escapeHtml(designation)}">${escapeHtml(designation)}</option>`).join(''));
     render();
@@ -95,3 +109,44 @@ pageSizeNode.addEventListener('change', () => { page = 1; render(); });
 document.querySelector('#employee-prev').addEventListener('click', () => { page -= 1; render(); });
 document.querySelector('#employee-next').addEventListener('click', () => { page += 1; render(); });
 loadEmployees();
+
+rowsNode.addEventListener('click', (event) => {
+  const editButton = event.target.closest('.edit-employee');
+  if (editButton) {
+    window.location.href = `/employees/${editButton.dataset.employeeId}/edit`;
+    return;
+  }
+  const deleteButton = event.target.closest('.delete-employee');
+  if (!deleteButton) return;
+  const employee = employeeList.find((item) => Number(item.id) === Number(deleteButton.dataset.employeeId));
+  if (!employee) return;
+  pendingDeleteEmployeeId = Number(employee.id);
+  const documentCount = Number(employee.document_count || 0);
+  document.querySelector('#employee-delete-message').textContent = `Permanently delete ${employee.name} and ${documentCount} associated document${documentCount === 1 ? '' : 's'}? This cannot be undone.`;
+  document.querySelector('#employee-delete-dialog').showModal();
+});
+
+document.querySelector('#employee-delete-cancel').addEventListener('click', () => {
+  document.querySelector('#employee-delete-dialog').close();
+  pendingDeleteEmployeeId = null;
+});
+
+document.querySelector('#employee-delete-confirm').addEventListener('click', async (event) => {
+  if (!pendingDeleteEmployeeId) return;
+  const button = event.currentTarget;
+  button.disabled = true;
+  try {
+    const response = await fetch(`/api/employees/${pendingDeleteEmployeeId}`, { method: 'DELETE' });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Unable to delete this employee.');
+    document.querySelector('#employee-delete-dialog').close();
+    showToast(`Employee and ${result.deleted_documents} associated document${result.deleted_documents === 1 ? '' : 's'} deleted.`);
+    pendingDeleteEmployeeId = null;
+    page = 1;
+    await loadEmployees();
+  } catch (error) {
+    showToast(error.message);
+  } finally {
+    button.disabled = false;
+  }
+});
