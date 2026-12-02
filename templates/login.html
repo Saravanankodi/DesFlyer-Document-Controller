@@ -34,29 +34,21 @@
             <img src="/static/desflyer-login-logo.png" alt="DesFlyer" />
             <span>Documentation Control</span>
           </div>
-          <span class="login-eyebrow">{{ 'FIRST-TIME SETUP' if setup_required else 'WELCOME BACK' }}</span>
-          <h2 class="{{ 'login-setup-title' if setup_required else 'login-signin-title' }}">{{ 'Create your admin password' if setup_required else 'Sign in' }}</h2>
-          <p class="login-description">{{ 'Set a password to secure this administrator account.' if setup_required else 'Enter your administrator account details to continue.' }}</p>
+          <span class="login-eyebrow">WELCOME BACK</span>
+          <h2 class="login-signin-title">Sign in</h2>
+          <p class="login-description">Enter your administrator account details to continue.</p>
 
           {% if error %}<div class="login-error" role="alert">{{ error }}</div>{% endif %}
 
           <form method="post" action="/login" class="login-form">
-            {% if not setup_required %}
-              <label for="email">Email address</label>
-              <input id="email" name="email" type="email" value="{{ request.form.get('email', admin_email|default('admin@desflyer.com')) }}" autocomplete="username" required autofocus />
-            {% else %}
-              <div class="setup-account"><span>Administrator account</span><strong>{{ admin_email|default('admin@desflyer.com') }}</strong></div>
-            {% endif %}
+            <label for="email">Email address</label>
+            <input id="email" name="email" type="email" value="{{ request.form.get('email', admin_email|default('')) }}" autocomplete="username" required autofocus />
             <label for="password">Password</label>
-            <div class="login-password-field"><input id="password" name="password" type="password" autocomplete="{{ 'new-password' if setup_required else 'current-password' }}" minlength="8" required autofocus /><button class="password-visibility-toggle" type="button" aria-label="Show password" aria-pressed="false" data-password-toggle="password"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.5"/></svg></button></div>
-            {% if setup_required %}
-              <label for="confirm-password">Confirm password</label>
-              <div class="login-password-field"><input id="confirm-password" name="confirm_password" type="password" autocomplete="new-password" minlength="8" required /><button class="password-visibility-toggle" type="button" aria-label="Show confirm password" aria-pressed="false" data-password-toggle="confirm-password"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-6 9.5-6 9.5 6 9.5 6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.5"/></svg></button></div>
-            {% endif %}
+            <div class="login-password-field"><input id="password" name="password" type="password" autocomplete="current-password" required /><button class="password-visibility-toggle" type="button" aria-label="Show password" aria-pressed="false" data-password-toggle="password"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-6 9.5-6 9.5-6-3.5 6-9.5 6-9.5-6-9.5-6Z"/><circle cx="12" cy="12" r="2.5"/></svg></button></div>
             <input type="hidden" name="next" value="{{ next }}" />
-            <button class="login-submit" type="submit">{{ 'Create password' if setup_required else 'Sign in' }}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
+            <button class="login-submit" type="submit">Sign in<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
           </form>
-          <p class="login-security"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>Your sign-in is protected with encrypted sessions.</p>
+          <p class="login-security"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>Your sign-in is protected with Firebase Authentication.</p>
         </div>
       </section>
     </main>
@@ -68,7 +60,7 @@
           const reveal = input.type === 'password';
           input.type = reveal ? 'text' : 'password';
           toggle.setAttribute('aria-pressed', String(reveal));
-          toggle.setAttribute('aria-label', `${reveal ? 'Hide' : 'Show'} ${input.id === 'confirm-password' ? 'confirm password' : 'password'}`);
+          toggle.setAttribute('aria-label', `${reveal ? 'Hide' : 'Show'} password`);
         });
       });
     </script>

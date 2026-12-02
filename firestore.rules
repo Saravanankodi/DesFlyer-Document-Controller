@@ -1,0 +1,14 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Any visitor may read documents (the dashboard renders them publicly
+    // before sign-in). Every write is limited to the single admin account.
+    match /{document=**} {
+      allow read: if true;
+
+      allow create, update, delete: if request.auth != null
+        && request.auth.token.email == "saravanankodi5@gmail.com";
+    }
+  }
+}

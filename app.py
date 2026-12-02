@@ -9,9 +9,17 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+import requests
+from dotenv import load_dotenv
 from flask import Flask, jsonify, redirect, render_template, request, send_from_directory, session, url_for
+from flask import Response, stream_with_context
+from werkzeug.http import dump_options_header
 from werkzeug.utils import secure_filename
-from werkzeug.security import check_password_hash, generate_password_hash
+
+import cloudinary_service
+import firebase_auth
+
+load_dotenv()
 
 ROOT = Path(__file__).resolve().parent
 # On hosts with a mounted persistent disk (Render, Railway, Fly, a VPS) point
@@ -150,7 +158,9 @@ def init_db() -> None:
                 file_size INTEGER NOT NULL DEFAULT 0,
                 priority TEXT NOT NULL DEFAULT 'Medium',
                 uploaded_at TEXT NOT NULL,
-                archived INTEGER NOT NULL DEFAULT 0
+                archived INTEGER NOT NULL DEFAULT 0,
+                storage_url TEXT,
+                storage_public_id TEXT
             );
             CREATE TABLE IF NOT EXISTS admin_profile (
                 id INTEGER PRIMARY KEY CHECK(id=1),
@@ -194,6 +204,10 @@ def init_db() -> None:
             db.execute("ALTER TABLE documents ADD COLUMN file_size INTEGER NOT NULL DEFAULT 0")
         if "priority" not in document_columns:
             db.execute("ALTER TABLE documents ADD COLUMN priority TEXT NOT NULL DEFAULT 'Medium'")
+        if "storage_url" not in document_columns:
+            db.execute("ALTER TABLE documents ADD COLUMN storage_url TEXT")
+        if "storage_public_id" not in document_columns:
+            db.execute("ALTER TABLE documents ADD COLUMN storage_public_id TEXT")
         db.execute(
             "UPDATE documents SET priority=CASE WHEN category IN ('Offer Letter','Identity','Legal') THEN 'High' WHEN category IN ('Certificate','Training') THEN 'Low' ELSE 'Medium' END WHERE priority='Medium'"
         )
@@ -231,6 +245,7 @@ def document_json(row: sqlite3.Row) -> dict[str, Any]:
         "priority": row["priority"] if "priority" in row.keys() else "Medium",
         "uploaded_at": row["uploaded_at"],
         "archived": bool(row["archived"]),
+        "storage_url": row["storage_url"] if "storage_url" in keys else None,
     }
 
 
@@ -239,47 +254,30 @@ def login():
     if session.get("admin_authenticated") and request.method == "GET":
         next_url = request.args.get("next", "")
         return redirect(next_url if safe_local_target(next_url) else url_for("index"))
-    with connect_db() as db:
-        admin = db.execute("SELECT email,password_hash FROM admin_profile WHERE id=1").fetchone()
-    setup_required = not bool(admin["password_hash"])
-    error = ""
 
+    error = ""
     if request.method == "POST":
-        password = str(request.form.get("password", ""))
-        if setup_required:
-            confirm = str(request.form.get("confirm_password", ""))
-            if len(password) < 8:
-                error = "Choose a password with at least 8 characters."
-            elif password != confirm:
-                error = "The passwords do not match."
-            else:
-                with connect_db() as db:
-                    db.execute("UPDATE admin_profile SET password_hash=? WHERE id=1", (generate_password_hash(password),))
-                session.clear()
-                session["admin_authenticated"] = True
-                session["admin_email"] = admin["email"]
-                return redirect(url_for("index"))
-        elif (
-            admin["password_hash"]
-            and str(request.form.get("email", "")).strip().casefold() == admin["email"].strip().casefold()
-            and check_password_hash(admin["password_hash"], password)
-        ):
+        try:
+            firebase_auth.sign_in(
+                str(request.form.get("email", "")),
+                str(request.form.get("password", "")),
+            )
+        except firebase_auth.AuthError as auth_error:
+            error = str(auth_error)
+        else:
             session.clear()
             session["admin_authenticated"] = True
-            session["admin_email"] = admin["email"]
+            session["admin_email"] = firebase_auth.ADMIN_EMAIL
             next_url = request.form.get("next", "")
             if safe_local_target(next_url):
                 return redirect(next_url)
             return redirect(url_for("index"))
-        else:
-            error = "The email address or password is incorrect."
 
     return render_template(
         "login.html",
-        setup_required=setup_required,
         error=error,
         next=request.args.get("next", request.form.get("next", "")),
-        admin_email=admin["email"],
+        admin_email=firebase_auth.ADMIN_EMAIL,
         current_year=datetime.now().year,
     )
 
@@ -334,20 +332,26 @@ def dashboard_data():
 @app.get("/api/admin/profile")
 def get_admin_profile():
     with connect_db() as db:
-        row = db.execute("SELECT name,email,two_factor_enabled,password_hash FROM admin_profile WHERE id=1").fetchone()
-    return jsonify(name=row["name"], email=row["email"], two_factor_enabled=bool(row["two_factor_enabled"]), password_set=bool(row["password_hash"]))
+        row = db.execute("SELECT name,two_factor_enabled FROM admin_profile WHERE id=1").fetchone()
+    return jsonify(
+        name=row["name"],
+        email=firebase_auth.ADMIN_EMAIL,
+        two_factor_enabled=bool(row["two_factor_enabled"]),
+        password_set=True,
+    )
 
 
 @app.put("/api/admin/profile")
 def update_admin_profile():
     payload = request.get_json(silent=True) or {}
     name = str(payload.get("name", "")).strip()
-    email = str(payload.get("email", "")).strip()
-    if not name or "@" not in email:
-        return jsonify(error="Enter a name and valid email address."), 400
+    if not name:
+        return jsonify(error="Enter a name."), 400
+    # The sign-in address belongs to Firebase Authentication and cannot be
+    # changed from this dashboard, so only the display name is editable.
     with connect_db() as db:
-        db.execute("UPDATE admin_profile SET name=?,email=? WHERE id=1", (name, email))
-    return jsonify(name=name, email=email)
+        db.execute("UPDATE admin_profile SET name=? WHERE id=1", (name,))
+    return jsonify(name=name, email=firebase_auth.ADMIN_EMAIL)
 
 
 @app.get("/api/admin/categories")
@@ -392,17 +396,10 @@ def set_two_factor():
 
 @app.post("/api/admin/security/password")
 def set_admin_password():
-    payload = request.get_json(silent=True) or {}
-    new_password = str(payload.get("new_password", ""))
-    current_password = str(payload.get("current_password", ""))
-    if len(new_password) < 8:
-        return jsonify(error="Use at least 8 characters for the new password."), 400
-    with connect_db() as db:
-        row = db.execute("SELECT password_hash FROM admin_profile WHERE id=1").fetchone()
-        if row["password_hash"] and not check_password_hash(row["password_hash"], current_password):
-            return jsonify(error="Current password is incorrect."), 400
-        db.execute("UPDATE admin_profile SET password_hash=? WHERE id=1", (generate_password_hash(new_password),))
-    return jsonify(ok=True)
+    # Sign-in now happens through Firebase Authentication, so the local
+    # password hash is no longer the source of truth and must not be updated
+    # here. Changing the password is done in the Firebase console.
+    return jsonify(error="The administrator password is managed in Firebase Authentication. Change it there."), 400
 
 
 @app.get("/api/admin/login-activity")
@@ -453,13 +450,25 @@ def upload_document():
         owner_tables = {"employee": "employees", "client": "clients", "project": "projects"}
         if not db.execute(f"SELECT 1 FROM {owner_tables[owner_type]} WHERE id=?", (owner_id,)).fetchone():
             return jsonify(error=f"The selected {owner_type} was not found."), 400
-    UPLOADS.mkdir(parents=True, exist_ok=True)
-    stored_filename = f"{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S%f')}_{filename}"
-    file.save(UPLOADS / stored_filename)
+    # Prefer Cloudinary; fall back to local disk when it is not configured so
+    # the project still runs with an empty .env.
+    uploaded = cloudinary_service.upload_document(file, filename=filename)
+    stored_filename = None
+    storage_url = None
+    storage_public_id = None
+    if uploaded:
+        storage_url = uploaded["url"]
+        storage_public_id = uploaded["public_id"]
+        file_size = uploaded["bytes"]
+    else:
+        UPLOADS.mkdir(parents=True, exist_ok=True)
+        stored_filename = f"{datetime.now(timezone.utc).strftime('%Y%m%d%H%M%S%f')}_{filename}"
+        file.save(UPLOADS / stored_filename)
+        file_size = (UPLOADS / stored_filename).stat().st_size
     with connect_db() as db:
         cursor = db.execute(
-            "INSERT INTO documents(filename,document_title,stored_filename,employee_id,owner_type,client_id,project_id,category,file_format,file_size,uploaded_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-            (filename, document_title, stored_filename, owner_id if owner_type == "employee" else None, owner_type, owner_id if owner_type == "client" else None, owner_id if owner_type == "project" else None, category, suffix.upper(), (UPLOADS / stored_filename).stat().st_size, datetime.now(timezone.utc).isoformat()),
+            "INSERT INTO documents(filename,document_title,stored_filename,employee_id,owner_type,client_id,project_id,category,file_format,file_size,uploaded_at,storage_url,storage_public_id) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            (filename, document_title, stored_filename, owner_id if owner_type == "employee" else None, owner_type, owner_id if owner_type == "client" else None, owner_id if owner_type == "project" else None, category, suffix.upper(), file_size, datetime.now(timezone.utc).isoformat(), storage_url, storage_public_id),
         )
         row = db.execute(
             "SELECT d.*,COALESCE(e.name,c.name,p.name) AS employee,COALESCE(e.name,c.name,p.name) AS owner_name,COALESCE(e.employee_code,c.client_code,p.project_code) AS owner_code,e.employee_code,e.designation AS employee_designation FROM documents d LEFT JOIN employees e ON e.id=d.employee_id LEFT JOIN clients c ON c.id=d.client_id LEFT JOIN projects p ON p.id=d.project_id WHERE d.id=?",
@@ -543,8 +552,12 @@ def explore_documents():
 @app.get("/api/documents/<int:document_id>/preview")
 def preview_document(document_id: int):
     with connect_db() as db:
-        row = db.execute("SELECT stored_filename FROM documents WHERE id=?", (document_id,)).fetchone()
-    if not row or not row["stored_filename"] or not (UPLOADS / row["stored_filename"]).is_file():
+        row = db.execute("SELECT stored_filename,storage_url FROM documents WHERE id=?", (document_id,)).fetchone()
+    if not row:
+        return jsonify(error="Document not found."), 404
+    if row["storage_url"]:
+        return redirect(row["storage_url"])
+    if not row["stored_filename"] or not (UPLOADS / row["stored_filename"]).is_file():
         return jsonify(error="This sample document has no preview file."), 404
     return send_from_directory(UPLOADS, row["stored_filename"], as_attachment=False)
 
@@ -552,10 +565,42 @@ def preview_document(document_id: int):
 @app.get("/api/documents/<int:document_id>/download")
 def download_document(document_id: int):
     with connect_db() as db:
-        row = db.execute("SELECT filename,stored_filename FROM documents WHERE id=?", (document_id,)).fetchone()
-    if not row or not row["stored_filename"] or not (UPLOADS / row["stored_filename"]).is_file():
+        row = db.execute("SELECT filename,stored_filename,storage_url FROM documents WHERE id=?", (document_id,)).fetchone()
+    if not row:
+        return jsonify(error="Document not found."), 404
+    if row["storage_url"]:
+        return _stream_remote(row["storage_url"], row["filename"])
+    if not row["stored_filename"] or not (UPLOADS / row["stored_filename"]).is_file():
         return jsonify(error="This sample document has no attached file."), 404
     return send_from_directory(UPLOADS, row["stored_filename"], as_attachment=True, download_name=row["filename"])
+
+
+def _stream_remote(url: str, download_name: str) -> Response:
+    """Send a Cloudinary object back to the browser as a file download.
+
+    Redirecting would drop the original filename, so the object is proxied
+    through this process instead.
+    """
+    try:
+        upstream = requests.get(url, stream=True, timeout=30)
+    except requests.RequestException:
+        return jsonify(error="The file could not be downloaded right now."), 502
+    if upstream.status_code != 200:
+        upstream.close()
+        return jsonify(error="The file could not be downloaded right now."), 502
+
+    def body():
+        try:
+            yield from upstream.iter_content(chunk_size=64 * 1024)
+        finally:
+            upstream.close()
+
+    headers = {"Content-Disposition": dump_options_header("attachment", {"filename": download_name})}
+    return Response(
+        stream_with_context(body()),
+        content_type=upstream.headers.get("Content-Type", "application/octet-stream"),
+        headers=headers,
+    )
 
 
 @app.post("/api/documents/bulk-archive")
@@ -585,7 +630,7 @@ def bulk_delete_documents():
     placeholders = ",".join("?" for _ in ids)
     with connect_db() as db:
         rows = db.execute(
-            f"SELECT id,stored_filename FROM documents WHERE id IN ({placeholders})",
+            f"SELECT id,stored_filename,storage_public_id FROM documents WHERE id IN ({placeholders})",
             ids,
         ).fetchall()
         if not rows:
@@ -608,6 +653,8 @@ def bulk_delete_documents():
                 stored_path.unlink()
             except OSError:
                 pass
+    for public_id in {row["storage_public_id"] for row in rows if row["storage_public_id"]}:
+        cloudinary_service.delete_media(public_id)
     return jsonify(ok=True, deleted=len(rows))
 
 

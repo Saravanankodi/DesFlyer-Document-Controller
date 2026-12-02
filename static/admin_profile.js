@@ -80,7 +80,7 @@ document.querySelector('#profile-form').addEventListener('submit', async (event)
   try {
     const profile = await requestJson('/api/admin/profile', {
       method: 'PUT', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name: form.get('name'), email: form.get('email') }),
+      body: JSON.stringify({ name: form.get('name') }),
     });
     applyProfile({ ...adminProfile, ...profile });
     document.querySelector('#profile-dialog').close();
@@ -112,34 +112,6 @@ document.querySelector('#toggle-2fa').addEventListener('click', async () => {
     applyProfile({ ...adminProfile, two_factor_enabled: result.enabled });
     showToast(`Two-factor setting ${result.enabled ? 'enabled' : 'disabled'}.`);
   } catch (error) { showToast(error.message); }
-});
-
-document.querySelector('#change-password').addEventListener('click', () => {
-  const form = document.querySelector('#password-form');
-  form.reset();
-  document.querySelector('#password-message').textContent = '';
-  document.querySelector('#current-password-wrap').hidden = !adminProfile?.password_set;
-  document.querySelector('#password-dialog').showModal();
-});
-
-document.querySelector('#password-form').addEventListener('submit', async (event) => {
-  event.preventDefault();
-  const form = event.currentTarget;
-  const data = new FormData(form);
-  const password = String(data.get('new_password'));
-  if (password !== String(data.get('confirm_password'))) {
-    document.querySelector('#password-message').textContent = 'The new passwords do not match.';
-    return;
-  }
-  try {
-    await requestJson('/api/admin/security/password', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ current_password: data.get('current_password'), new_password: password }),
-    });
-    applyProfile({ ...adminProfile, password_set: true });
-    document.querySelector('#password-dialog').close();
-    showToast('Password updated.');
-  } catch (error) { document.querySelector('#password-message').textContent = error.message; }
 });
 
 document.querySelector('#login-activity').addEventListener('click', async () => {
