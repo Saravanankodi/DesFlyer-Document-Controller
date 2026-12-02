@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import secrets
+import shutil
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
@@ -13,7 +14,11 @@ from werkzeug.utils import secure_filename
 from werkzeug.security import check_password_hash, generate_password_hash
 
 ROOT = Path(__file__).resolve().parent
-INSTANCE = ROOT / "instance"
+# On hosts with a mounted persistent disk (Render, Railway, Fly, a VPS) point
+# DATA_DIR at the disk mount so the database and uploads survive redeploys.
+# Without it, everything stays in ./instance exactly as before.
+INSTANCE = Path(os.environ.get("DATA_DIR", ROOT / "instance"))
+BUNDLED_DATABASE = ROOT / "instance" / "desflyer.sqlite3"
 UPLOADS = INSTANCE / "uploads"
 PHOTOS = INSTANCE / "photos"
 DATABASE = INSTANCE / "desflyer.sqlite3"
@@ -26,7 +31,7 @@ def safe_local_target(target: str) -> bool:
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 20 * 1024 * 1024
-INSTANCE.mkdir(exist_ok=True)
+INSTANCE.mkdir(parents=True, exist_ok=True)
 secret_file = INSTANCE / ".session-secret"
 if os.environ.get("FLASK_SECRET_KEY"):
     app.secret_key = os.environ["FLASK_SECRET_KEY"]
@@ -35,6 +40,17 @@ else:
         secret_file.write_text(secrets.token_hex(32), encoding="utf-8")
     app.secret_key = secret_file.read_text(encoding="utf-8").strip()
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
+
+
+def seed_database() -> None:
+    """Copy the committed sample database into DATA_DIR on first run.
+
+    A fresh persistent disk starts empty, so without this the app would come up
+    with no employees, clients, projects or admin profile at all.
+    """
+    if DATABASE.exists() or not BUNDLED_DATABASE.is_file():
+        return
+    shutil.copyfile(BUNDLED_DATABASE, DATABASE)
 
 
 @app.before_request
@@ -50,10 +66,14 @@ def require_admin_login():
 
 
 def connect_db() -> sqlite3.Connection:
-    INSTANCE.mkdir(exist_ok=True)
-    db = sqlite3.connect(DATABASE)
+    INSTANCE.mkdir(parents=True, exist_ok=True)
+    db = sqlite3.connect(DATABASE, timeout=30)
     db.row_factory = sqlite3.Row
     db.execute("PRAGMA foreign_keys = ON")
+    # WAL plus a busy timeout lets gunicorn's workers/threads share the one
+    # SQLite file without failing on "database is locked".
+    db.execute("PRAGMA journal_mode = WAL")
+    db.execute("PRAGMA busy_timeout = 30000")
     return db
 
 
@@ -1093,7 +1113,9 @@ def file_too_large(_error):
     return jsonify(error="Files must be 20 MB or smaller."), 413
 
 
+seed_database()
 init_db()
 
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=int(os.environ.get("PORT", "5000")), debug=True)
+    debug = os.environ.get("FLASK_DEBUG", "").lower() in {"1", "true", "yes"}
+    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", "5000")), debug=debug)
