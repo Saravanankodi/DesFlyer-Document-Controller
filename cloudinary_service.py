@@ -11,8 +11,14 @@ import io
 import os
 from typing import Any
 
-import cloudinary
-from cloudinary import uploader
+# Imported lazily/optionally: if the SDK is missing from the deploy bundle the
+# module must still import, otherwise every route dies at startup.
+try:
+    import cloudinary
+    from cloudinary import uploader
+except ImportError:  # pragma: no cover - only hit on a broken deploy
+    cloudinary = None
+    uploader = None
 
 DOCUMENT_FOLDER = "desflyer/documents"
 
@@ -29,6 +35,8 @@ def configured() -> bool:
     An unsigned upload preset only needs the cloud name. Signed uploads need
     the API key pair as well.
     """
+    if uploader is None or cloudinary is None:
+        return False
     if not _value("CLOUDINARY_CLOUD_NAME"):
         return False
     if _value("CLOUDINARY_UPLOAD_PRESET"):
@@ -48,9 +56,10 @@ def _configure() -> None:
 def upload_document(file_storage: Any, *, filename: str) -> dict[str, Any] | None:
     """Upload one document and describe the stored object.
 
-    Returns ``None`` when Cloudinary is not configured, in which case the
-    caller should keep using local disk. Otherwise the mapping has ``url``,
-    ``public_id``, ``bytes`` and ``format`` keys.
+    Returns ``None`` whenever Cloudinary cannot take the file — not
+    configured, empty payload, or the API rejecting it — so the caller always
+    falls back to local disk instead of failing the whole upload request.
+    Otherwise the mapping has ``url``, ``public_id``, ``bytes`` and ``format``.
     """
     if not configured():
         return None
@@ -76,7 +85,10 @@ def upload_document(file_storage: Any, *, filename: str) -> dict[str, Any] | Non
         # signature, which is why the preset is preferred when it is set.
         options["upload_preset"] = preset
 
-    result = uploader.upload(io.BytesIO(data), **options)
+    try:
+        result = uploader.upload(io.BytesIO(data), **options)
+    except Exception:  # noqa: BLE001 - any API failure must fall back to disk
+        return None
     url = str(result.get("secure_url") or result.get("url") or "")
     if not url:
         return None

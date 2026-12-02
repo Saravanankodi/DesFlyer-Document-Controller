@@ -9,8 +9,19 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-import requests
-from dotenv import load_dotenv
+# Optional at import time: a package missing from the deploy bundle must not
+# stop the app from booting (that is what caused FUNCTION_INVOCATION_FAILED).
+try:
+    import requests
+except ImportError:  # pragma: no cover - only hit on a broken deploy
+    requests = None
+
+try:
+    from dotenv import load_dotenv
+except ImportError:  # pragma: no cover
+    def load_dotenv(*_args: Any, **_kwargs: Any) -> bool:
+        return False
+
 from flask import Flask, jsonify, redirect, render_template, request, send_from_directory, session, url_for
 from flask import Response, stream_with_context
 from werkzeug.http import dump_options_header
@@ -22,10 +33,18 @@ import firebase_auth
 load_dotenv()
 
 ROOT = Path(__file__).resolve().parent
-# On hosts with a mounted persistent disk (Render, Railway, Fly, a VPS) point
-# DATA_DIR at the disk mount so the database and uploads survive redeploys.
-# Without it, everything stays in ./instance exactly as before.
-INSTANCE = Path(os.environ.get("DATA_DIR", ROOT / "instance"))
+# Where the SQLite database and uploaded files live.
+#   1. DATA_DIR wins when set (Render / Railway / Fly / a VPS mount a disk here).
+#   2. On Vercel the whole bundle is read-only, so fall back to /tmp — the only
+#      writable path a serverless function has. Data there is ephemeral, but the
+#      app at least starts instead of crashing on import.
+#   3. Otherwise keep the original ./instance directory for local development.
+if os.environ.get("DATA_DIR"):
+    INSTANCE = Path(os.environ["DATA_DIR"])
+elif os.environ.get("VERCEL"):
+    INSTANCE = Path("/tmp/desflyer-data")
+else:
+    INSTANCE = ROOT / "instance"
 BUNDLED_DATABASE = ROOT / "instance" / "desflyer.sqlite3"
 UPLOADS = INSTANCE / "uploads"
 PHOTOS = INSTANCE / "photos"
@@ -39,31 +58,59 @@ def safe_local_target(target: str) -> bool:
 
 app = Flask(__name__)
 app.config["MAX_CONTENT_LENGTH"] = 20 * 1024 * 1024
-INSTANCE.mkdir(parents=True, exist_ok=True)
-secret_file = INSTANCE / ".session-secret"
+
+
+def ensure_instance_dir() -> bool:
+    """Create INSTANCE when possible.
+
+    Returns False on a read-only filesystem. Never raises: this runs at import
+    time, and an exception here takes down every route with FUNCTION_INVOCATION_FAILED.
+    """
+    try:
+        INSTANCE.mkdir(parents=True, exist_ok=True)
+        return True
+    except OSError:
+        return False
+
+
+ensure_instance_dir()
+
 if os.environ.get("FLASK_SECRET_KEY"):
     app.secret_key = os.environ["FLASK_SECRET_KEY"]
 else:
-    if not secret_file.exists():
-        secret_file.write_text(secrets.token_hex(32), encoding="utf-8")
-    app.secret_key = secret_file.read_text(encoding="utf-8").strip()
+    secret_file = INSTANCE / ".session-secret"
+    try:
+        if not secret_file.exists():
+            secret_file.write_text(secrets.token_hex(32), encoding="utf-8")
+        app.secret_key = secret_file.read_text(encoding="utf-8").strip()
+    except OSError:
+        # Read-only filesystem and no FLASK_SECRET_KEY set: sign sessions with
+        # an in-memory key so the app still boots (sessions reset on cold start).
+        app.secret_key = secrets.token_hex(32)
+if not app.secret_key:
+    app.secret_key = secrets.token_hex(32)
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
 
 
 def seed_database() -> None:
-    """Copy the committed sample database into DATA_DIR on first run.
+    """Copy the committed sample database into INSTANCE on first run.
 
-    A fresh persistent disk starts empty, so without this the app would come up
-    with no employees, clients, projects or admin profile at all.
+    A fresh disk starts empty, so without this the app would come up with no
+    employees, clients, projects or admin profile at all. Best effort: a
+    read-only filesystem must not stop the app from starting.
     """
-    if DATABASE.exists() or not BUNDLED_DATABASE.is_file():
-        return
-    shutil.copyfile(BUNDLED_DATABASE, DATABASE)
+    try:
+        if DATABASE.exists() or not BUNDLED_DATABASE.is_file():
+            return
+        ensure_instance_dir()
+        shutil.copyfile(BUNDLED_DATABASE, DATABASE)
+    except OSError:
+        pass
 
 
 @app.before_request
 def require_admin_login():
-    public_endpoints = {"login", "logout", "static"}
+    public_endpoints = {"login", "logout", "static", "favicon_root"}
     if request.endpoint in public_endpoints or request.endpoint is None:
         return None
     if session.get("admin_authenticated"):
@@ -581,6 +628,8 @@ def _stream_remote(url: str, download_name: str) -> Response:
     Redirecting would drop the original filename, so the object is proxied
     through this process instead.
     """
+    if requests is None:
+        return jsonify(error="The file could not be downloaded right now."), 502
     try:
         upstream = requests.get(url, stream=True, timeout=30)
     except requests.RequestException:
@@ -1155,13 +1204,27 @@ def document_viewer_page(document_id: int):
     return render_template("document_viewer.html")
 
 
+@app.get("/favicon.ico")
+def favicon_root():
+    # Browsers request /favicon.ico directly; without this route it 404s.
+    return send_from_directory(app.static_folder, "favicon.ico")
+
+
 @app.errorhandler(413)
 def file_too_large(_error):
     return jsonify(error="Files must be 20 MB or smaller."), 413
 
 
-seed_database()
-init_db()
+try:
+    seed_database()
+    init_db()
+except Exception as error:  # noqa: BLE001 - import must never take the app down
+    # A read-only filesystem (Vercel) makes the schema setup fail. Log it and
+    # keep serving: routes will report a clear error instead of every request
+    # dying with FUNCTION_INVOCATION_FAILED.
+    import sys
+
+    print(f"[app] database initialisation skipped: {error!r}", file=sys.stderr)
 
 if __name__ == "__main__":
     debug = os.environ.get("FLASK_DEBUG", "").lower() in {"1", "true", "yes"}

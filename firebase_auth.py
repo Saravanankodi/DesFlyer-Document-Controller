@@ -13,7 +13,11 @@ from __future__ import annotations
 import os
 from typing import Any
 
-import requests
+# Optional at import time: a missing SDK must not stop the app from booting.
+try:
+    import requests
+except ImportError:  # pragma: no cover - only hit on a broken deploy
+    requests = None
 
 SIGN_IN_URL = "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword"
 
@@ -53,6 +57,11 @@ def sign_in(email: str, password: str) -> dict[str, Any]:
     with a user-facing message for every failure, including a missing
     configuration.
     """
+    if requests is None:
+        raise AuthError(
+            "The requests library is missing from this deployment. "
+            "Check that requirements.txt was installed."
+        )
     if not configured():
         raise AuthError(
             "Firebase Authentication is not configured. "
