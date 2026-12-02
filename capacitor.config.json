@@ -1,0 +1,38 @@
+{
+  "appId": "com.desflyer.documentcontroller",
+  "appName": "DesFlyer DC",
+  "webDir": "www",
+  "server": {
+    "url": "https://www.dc.desflyer.in/",
+    "cleartext": false,
+    "allowNavigation": [
+      "*.dc.desflyer.in",
+      "dc.desflyer.in",
+      "www.dc.desflyer.in",
+      "des-flyer-document-controller.vercel.app",
+      "*.vercel.app",
+      "res.cloudinary.com",
+      "*.cloudinary.com",
+      "fonts.googleapis.com",
+      "fonts.gstatic.com",
+      "identitytoolkit.googleapis.com",
+      "*.firebaseio.com",
+      "*.firebasedatabase.app",
+      "*.googleapis.com"
+    ]
+  },
+  "android": {
+    "allowMixedContent": false,
+    "captureInput": true,
+    "webContentsDebuggingEnabled": false,
+    "useLegacyBridge": false
+  },
+  "plugins": {
+    "SplashScreen": {
+      "launchShowDuration": 1500,
+      "backgroundColor": "#f8f9ff",
+      "androidScaleType": "CENTER_CROP",
+      "showSpinner": false
+    }
+  }
+}

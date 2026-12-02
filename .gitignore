@@ -17,3 +17,15 @@ vercel.env
 # IDE files
 .vscode/
 .idea/
+
+# Node / Capacitor
+node_modules/
+.DS_Store
+npm-debug.log*
+yarn-error.log*
+
+# Capacitor build output (the android/ project itself IS committed)
+www/
+dist/
+android/app/build/
+android/.gradle/
