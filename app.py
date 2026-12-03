@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import secrets
 import shutil
@@ -75,18 +76,51 @@ def ensure_instance_dir() -> bool:
 
 ensure_instance_dir()
 
-if os.environ.get("FLASK_SECRET_KEY"):
-    app.secret_key = os.environ["FLASK_SECRET_KEY"]
-else:
+
+def resolve_secret_key() -> tuple[str, str]:
+    """Choose a session-signing key that is stable across processes.
+
+    Flask signs its session cookie with this key, so every worker must agree on
+    it. On a serverless host each instance would otherwise generate its own
+    key: the cookie minted by one instance fails verification on the next one
+    and the user is bounced to /login the moment they click anything.
+
+    Preference order:
+
+    1. ``FLASK_SECRET_KEY`` — explicit, always wins.
+    2. A key derived from ``CLOUDINARY_API_SECRET`` — a real server-side secret
+       that is already configured, so sessions stay valid with no extra setup.
+       It is never sent to the browser, so it is as private as the key it
+       replaces.
+    3. The instance-local file — correct for a persistent disk and local dev.
+    4. An in-memory random key — last resort so a read-only filesystem without
+       any configured secret still boots (sessions then reset on cold start).
+    """
+    explicit = os.environ.get("FLASK_SECRET_KEY", "").strip()
+    if explicit:
+        return explicit, "FLASK_SECRET_KEY"
+
+    # Server-side secret already present in the deployment: derive a stable
+    # key from it instead of inventing a fresh one per instance.
+    shared_secret = os.environ.get("CLOUDINARY_API_SECRET", "").strip()
+    if shared_secret:
+        derived = hashlib.sha256(f"desflyer-session:{shared_secret}".encode("utf-8")).hexdigest()
+        return derived, "derived-from-CLOUDINARY_API_SECRET"
+
     secret_file = INSTANCE / ".session-secret"
     try:
         if not secret_file.exists():
             secret_file.write_text(secrets.token_hex(32), encoding="utf-8")
-        app.secret_key = secret_file.read_text(encoding="utf-8").strip()
+        stored = secret_file.read_text(encoding="utf-8").strip()
+        if stored:
+            return stored, "instance-file"
     except OSError:
-        # Read-only filesystem and no FLASK_SECRET_KEY set: sign sessions with
-        # an in-memory key so the app still boots (sessions reset on cold start).
-        app.secret_key = secrets.token_hex(32)
+        pass
+    return secrets.token_hex(32), "random-in-memory"
+
+
+app.secret_key, secret_key_source = resolve_secret_key()
+print(f"session signing key source: {secret_key_source}")
 if not app.secret_key:
     app.secret_key = secrets.token_hex(32)
 app.config.update(SESSION_COOKIE_HTTPONLY=True, SESSION_COOKIE_SAMESITE="Lax")
