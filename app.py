@@ -401,36 +401,50 @@ def _replace_local(collection: str, documents: list[tuple[str, dict[str, Any]]])
                 print(f"[firestore] skipped {collection}/{doc_id}: {error}")
 
 
+def _current_token() -> str | None:
+    """The session's Firebase token, or None if unavailable or unusable."""
+    try:
+        return firestore_client.bearer_token(required=False)
+    except Exception:  # noqa: BLE001 - a bad session value must not block reads
+        return None
+
+
+def _read_collection(collection: str) -> list[tuple[str, dict[str, Any]]]:
+    """Read a collection with the session token, falling back to anonymous.
+
+    Every read in the app goes through here. The fallback matters because the
+    rules may require authentication: a revoked or expired token then fails
+    with 401/403 and is retried anonymously, which succeeds while the rules
+    still allow public reads. If reads are locked down to the admin only, the
+    anonymous retry also fails and the real error propagates instead of being
+    masked.
+    """
+    token = _current_token()
+    try:
+        return firestore_client.list_documents(collection, token=token)
+    except Exception as error:  # noqa: BLE001
+        if token is None or getattr(error, "status", None) not in (401, 403):
+            raise
+        return firestore_client.list_documents(collection, token=None)
+
+
 def hydrate_from_firestore() -> None:
     """Rebuild this instance's cache from Firestore.
 
     Uses the session's Firebase token when one is available so reads keep
-    working if the rules are later tightened to require authentication, and
-    falls back to an anonymous read (permitted by the current rules) if that
-    token is rejected. It runs before any authenticated read, does nothing once
-    a collection is loaded, and never raises: a Firestore outage must not take
+    working if the rules require authentication, and falls back to an anonymous
+    read (permitted while the rules allow public reads) if that token is
+    rejected. It runs before any authenticated read, does nothing once a
+    collection is loaded, and never raises: a Firestore outage must not take
     the app down.
     """
     if not firestore_client.configured():
         return
-    try:
-        token = firestore_client.bearer_token(required=False)
-    except Exception:  # noqa: BLE001 - a bad session value must not block reads
-        token = None
     for collection in COLLECTIONS:
         if collection in _hydrated:
             continue
         try:
-            try:
-                documents = firestore_client.list_documents(collection, token=token)
-            except Exception as error:  # noqa: BLE001
-                # A revoked/expired token must not break a read that the rules
-                # already allow anonymously. Anything else propagates to the
-                # outer handler, which logs it and leaves the collection unloaded
-                # rather than retrying and masking the real failure.
-                if getattr(error, "status", None) not in (401, 403):
-                    raise
-                documents = firestore_client.list_documents(collection, token=None)
+            documents = _read_collection(collection)
             if documents:
                 _replace_local(collection, documents)
         except Exception as error:  # noqa: BLE001 - persistence must never 500 a request
@@ -458,7 +472,9 @@ def mirror_to_firestore(collection: str) -> str:
         # eventually consistent, so a post-push read can still return the
         # documents we are about to reconcile and silently skip their deletion.
         # It also catches a Firestore outage before any local data is sent.
-        existing_ids = {str(doc_id) for doc_id, _ in firestore_client.list_documents(collection)}
+        # Reads must carry the session token: with admin-only read rules an
+        # anonymous snapshot would be denied and every write would fail.
+        existing_ids = {str(doc_id) for doc_id, _ in _read_collection(collection)}
         rows = _read_rows(collection)
         firestore_client.replace_collection(collection, rows)
         # Reconcile deletions. Ids are compared as strings because Firestore
