@@ -280,17 +280,21 @@ def _authed(method: str, path: str, body: dict[str, Any] | None = None, params: 
 # --------------------------------------------------------------------------
 
 
-def list_documents(collection: str) -> list[tuple[str, dict[str, Any]]]:
+def list_documents(
+    collection: str, token: str | None = None
+) -> list[tuple[str, dict[str, Any]]]:
     """Return every document in ``collection`` as ``(id, data)`` pairs.
 
-    Reads are public under the deployed rules, so no token is required - this
-    is what lets a cold instance rebuild its cache before anyone signs in.
+    ``token`` is optional: the deployed rules allow ``read: if true``, so a
+    cold instance can rebuild its cache before anyone signs in. Passing a token
+    when one is available costs nothing and keeps reads working if the rules
+    are later tightened to require authentication.
     """
     results: list[tuple[str, dict[str, Any]]] = []
     page_token: str | None = None
     while True:
         params = {"pageSize": "300"} if not page_token else {"pageSize": "300", "pageToken": page_token}
-        payload = _request("GET", f"/{collection}", token=None, params=params)
+        payload = _request("GET", f"/{collection}", token=token, params=params)
         for document in payload.get("documents") or []:
             results.append(decode_document(document))
         page_token = payload.get("nextPageToken")

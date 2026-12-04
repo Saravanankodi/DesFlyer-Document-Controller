@@ -390,26 +390,47 @@ def _replace_local(collection: str, documents: list[tuple[str, dict[str, Any]]])
                 usable.setdefault(key, value)
             names = ", ".join(usable)
             placeholders = ", ".join("?" for _ in usable)
-            db.execute(
-                f"INSERT INTO {collection} ({names}) VALUES ({placeholders})",
-                tuple(usable.values()),
-            )
+            try:
+                db.execute(
+                    f"INSERT INTO {collection} ({names}) VALUES ({placeholders})",
+                    tuple(usable.values()),
+                )
+            except sqlite3.IntegrityError as error:
+                # One incomplete document (a NOT NULL column Firestore does not
+                # hold) must not abort hydration of the whole collection.
+                print(f"[firestore] skipped {collection}/{doc_id}: {error}")
 
 
 def hydrate_from_firestore() -> None:
     """Rebuild this instance's cache from Firestore.
 
-    Reads are public under the deployed rules, so this needs no token. It runs
-    before any authenticated read, does nothing once a collection is loaded,
-    and never raises: a Firestore outage must not take the app down.
+    Uses the session's Firebase token when one is available so reads keep
+    working if the rules are later tightened to require authentication, and
+    falls back to an anonymous read (permitted by the current rules) if that
+    token is rejected. It runs before any authenticated read, does nothing once
+    a collection is loaded, and never raises: a Firestore outage must not take
+    the app down.
     """
     if not firestore_client.configured():
         return
+    try:
+        token = firestore_client.bearer_token(required=False)
+    except Exception:  # noqa: BLE001 - a bad session value must not block reads
+        token = None
     for collection in COLLECTIONS:
         if collection in _hydrated:
             continue
         try:
-            documents = firestore_client.list_documents(collection)
+            try:
+                documents = firestore_client.list_documents(collection, token=token)
+            except Exception as error:  # noqa: BLE001
+                # A revoked/expired token must not break a read that the rules
+                # already allow anonymously. Anything else propagates to the
+                # outer handler, which logs it and leaves the collection unloaded
+                # rather than retrying and masking the real failure.
+                if getattr(error, "status", None) not in (401, 403):
+                    raise
+                documents = firestore_client.list_documents(collection, token=None)
             if documents:
                 _replace_local(collection, documents)
         except Exception as error:  # noqa: BLE001 - persistence must never 500 a request
