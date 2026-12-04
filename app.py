@@ -30,6 +30,7 @@ from werkzeug.utils import secure_filename
 
 import cloudinary_service
 import firebase_auth
+import firestore_client
 
 load_dotenv()
 
@@ -148,6 +149,9 @@ def require_admin_login():
     if request.endpoint in public_endpoints or request.endpoint is None:
         return None
     if session.get("admin_authenticated"):
+        # Rebuild this instance's cache from Firestore before any read. It is a
+        # no-op once a collection is loaded and never raises.
+        hydrate_from_firestore()
         return None
     if request.path.startswith("/api/"):
         return jsonify(error="Please sign in to continue.", login_url=url_for("login")), 401
@@ -304,6 +308,162 @@ def init_db() -> None:
         )
 
 
+# ---------------------------------------------------------------------------
+# Firestore persistence
+# ---------------------------------------------------------------------------
+# On Vercel the SQLite file lives in /tmp: it is private to one instance and
+# wiped on every cold start, so a record written there is invisible to the next
+# request that lands elsewhere - the "form data never saves" symptom. Firestore
+# is the durable store; SQLite becomes a per-instance cache rebuilt from it.
+
+COLLECTIONS = ("employees", "clients", "projects", "documents", "categories", "admin_profile")
+
+# Which collection each mutation endpoint touches, longest prefixes first.
+_COLLECTION_PREFIXES = (
+    ("/api/admin/categories", "categories"),
+    ("/api/admin/profile", "admin_profile"),
+    ("/api/admin/security", "admin_profile"),
+    ("/api/employees", "employees"),
+    ("/api/clients", "clients"),
+    ("/api/projects", "projects"),
+    ("/api/documents", "documents"),
+)
+
+_hydrated: set[str] = set()
+
+# Fields that must never leave the server. Firestore rules allow read:if true,
+# so anything mirrored is readable by anyone who has the project id.
+_SENSITIVE_FIELDS = frozenset({"password_hash"})
+
+
+def _collection_for(path: str) -> str | None:
+    for prefix, collection in _COLLECTION_PREFIXES:
+        if path.startswith(prefix):
+            return collection
+    return None
+
+
+def _header_value(value: str) -> str:
+    """Make a status string safe to send as an HTTP header."""
+    return value.encode("ascii", "replace").decode("ascii").replace("\r", " ").replace("\n", " ")[:200]
+
+
+def _read_rows(collection: str) -> list[tuple[Any, dict[str, Any]]]:
+    """Every row of one collection as ``(id, data)`` pairs."""
+    with connect_db() as db:
+        rows = db.execute(f"SELECT * FROM {collection}").fetchall()
+    return [
+        (row["id"], {key: value for key, value in dict(row).items() if key not in _SENSITIVE_FIELDS})
+        for row in rows
+    ]
+
+
+def _replace_local(collection: str, documents: list[tuple[str, dict[str, Any]]]) -> None:
+    """Replace one local table with the documents Firestore already holds.
+
+    Sensitive columns (``password_hash``) are never stored in Firestore, so
+    their current local values are carried across the replace instead of being
+    dropped by the DELETE.
+    """
+    with connect_db() as db:
+        columns = [row["name"] for row in db.execute(f"PRAGMA table_info({collection})")]
+        if not columns:
+            return
+        preserved: dict[str, dict[str, Any]] = {}
+        sensitive = _SENSITIVE_FIELDS.intersection(columns)
+        if sensitive:
+            for row in db.execute(f"SELECT * FROM {collection}"):
+                kept = {key: row[key] for key in sensitive}
+                preserved[str(row["id"])] = kept
+        db.execute(f"DELETE FROM {collection}")
+        for doc_id, data in documents:
+            payload = dict(data)
+            try:
+                payload["id"] = int(payload.get("id") or doc_id)
+            except (TypeError, ValueError):
+                payload["id"] = int(doc_id)
+            usable = {key: value for key, value in payload.items() if key in columns}
+            if not usable:
+                continue
+            # Re-attach the local-only sensitive values for this row.
+            for key, value in preserved.get(str(payload["id"]), {}).items():
+                usable.setdefault(key, value)
+            names = ", ".join(usable)
+            placeholders = ", ".join("?" for _ in usable)
+            db.execute(
+                f"INSERT INTO {collection} ({names}) VALUES ({placeholders})",
+                tuple(usable.values()),
+            )
+
+
+def hydrate_from_firestore() -> None:
+    """Rebuild this instance's cache from Firestore.
+
+    Reads are public under the deployed rules, so this needs no token. It runs
+    before any authenticated read, does nothing once a collection is loaded,
+    and never raises: a Firestore outage must not take the app down.
+    """
+    if not firestore_client.configured():
+        return
+    for collection in COLLECTIONS:
+        if collection in _hydrated:
+            continue
+        try:
+            documents = firestore_client.list_documents(collection)
+            if documents:
+                _replace_local(collection, documents)
+        except Exception as error:  # noqa: BLE001 - persistence must never 500 a request
+            print(f"[firestore] hydrate {collection} failed: {error}")
+            continue
+        # Nothing durable yet is still "loaded": keep the seeded local rows and
+        # let the first write push them up.
+        _hydrated.add(collection)
+
+
+def mirror_to_firestore(collection: str) -> str:
+    """Push one collection up to Firestore and drop documents deleted locally.
+
+    Returns a short status the caller can put in a response header:
+    ``ok``, ``not-configured``, ``not-hydrated`` or ``error: ...``.
+    """
+    if not firestore_client.configured():
+        return "not-configured"
+    if collection not in _hydrated:
+        # Never write from a cache that has not seen Firestore's copy - that is
+        # exactly how durable data gets overwritten with an empty table.
+        return "not-hydrated"
+    try:
+        # Snapshot Firestore BEFORE pushing. Reading after a write is only
+        # eventually consistent, so a post-push read can still return the
+        # documents we are about to reconcile and silently skip their deletion.
+        # It also catches a Firestore outage before any local data is sent.
+        existing_ids = {str(doc_id) for doc_id, _ in firestore_client.list_documents(collection)}
+        rows = _read_rows(collection)
+        firestore_client.replace_collection(collection, rows)
+        # Reconcile deletions. Ids are compared as strings because Firestore
+        # hands them back as strings while SQLite holds integers.
+        local_ids = {str(document_id) for document_id, _ in rows}
+        for document_id in sorted(existing_ids - local_ids):
+            firestore_client.delete_document(collection, document_id)
+    except Exception as error:  # noqa: BLE001 - surface, never break the user's action
+        print(f"[firestore] mirror {collection} failed: {error}")
+        return f"error: {error}"
+    return "ok"
+
+
+@app.after_request
+def sync_to_firestore(response):
+    """Mirror successful writes so data outlives this instance's recycle."""
+    if request.method in ("POST", "PUT", "PATCH", "DELETE") and request.path.startswith("/api/"):
+        if 200 <= response.status_code < 300:
+            collection = _collection_for(request.path)
+            if collection:
+                # Readable in the browser's network panel, so the data flow can
+                # be verified end-to-end without server log access.
+                response.headers["X-Firestore-Sync"] = _header_value(mirror_to_firestore(collection))
+    return response
+
+
 def document_json(row: sqlite3.Row) -> dict[str, Any]:
     keys = row.keys()
     return {
@@ -339,7 +499,7 @@ def login():
     error = ""
     if request.method == "POST":
         try:
-            firebase_auth.sign_in(
+            sign_in_payload = firebase_auth.sign_in(
                 str(request.form.get("email", "")),
                 str(request.form.get("password", "")),
             )
@@ -349,6 +509,14 @@ def login():
             session.clear()
             session["admin_authenticated"] = True
             session["admin_email"] = firebase_auth.ADMIN_EMAIL
+            # Firestore's admin-only rule checks request.auth.token.email, so a
+            # write can only succeed carrying the ID token from this sign-in.
+            # It is kept in the session cookie and refreshed automatically.
+            firestore_client.store_tokens(
+                str(sign_in_payload.get("idToken", "")),
+                str(sign_in_payload.get("refreshToken", "")),
+                int(sign_in_payload.get("expiresIn") or 3600),
+            )
             next_url = request.form.get("next", "")
             if safe_local_target(next_url):
                 return redirect(next_url)
